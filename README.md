@@ -344,3 +344,9 @@ one module script divided into sections by banner comments.
 The water shader is the most rewarding place to experiment. Its comments point out
 the values that control how rough the water is, how long the reflection streaks are,
 and how patchy the wind is.
+
+---
+
+## Licence
+
+[MIT](LICENSE)
