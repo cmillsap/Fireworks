@@ -1,0 +1,3731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lakefront Fireworks Display — Three.js</title>
+  <style>
+    :root {
+      --panel-bg: rgba(9, 14, 28, 0.72);
+      --panel-border: rgba(180, 210, 255, 0.18);
+      --text-main: #f0f5ff;
+      --text-muted: rgba(210, 224, 250, 0.68);
+      --accent: #68b5ff;
+      --accent-glow: rgba(104, 181, 255, 0.35);
+      --gold: #f7c96e;
+      --danger: #ff6b7a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040814;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: var(--text-main);
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Top-left Mode Badge & Title */
+    .title-overlay {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .title-overlay h1 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: rgba(244, 248, 255, 0.92);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+    }
+
+    .title-subtitle {
+      font-size: 0.78rem;
+      color: rgba(215, 228, 255, 0.72);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mode-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ff8c5a;
+      box-shadow: 0 0 10px #ff8c5a;
+      transition: background 0.5s ease, box-shadow 0.5s ease;
+    }
+
+    body.mode-nye .mode-dot {
+      background: #f8d477;
+      box-shadow: 0 0 10px #f8d477;
+    }
+
+    /* Sound unlock pill */
+    #audio-banner {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(12, 18, 36, 0.84);
+      border: 1px solid rgba(130, 185, 255, 0.35);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #eef5ff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 20px rgba(95, 165, 255, 0.16);
+      transition: opacity 0.35s ease, transform 0.35s ease, border-color 0.2s ease;
+    }
+
+    #audio-banner:hover {
+      border-color: rgba(160, 210, 255, 0.65);
+      transform: translateX(-50%) translateY(-1px);
+    }
+
+    #audio-banner.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(10px);
+    }
+
+    .pulse-ring {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #68b5ff;
+      box-shadow: 0 0 0 0 rgba(104, 181, 255, 0.7);
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(104, 181, 255, 0.7); }
+      70% { box-shadow: 0 0 0 9px rgba(104, 181, 255, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(104, 181, 255, 0); }
+    }
+
+    /* Main Controls Panel */
+    .controls-wrapper {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 15;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .panel-toggle-btn {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      color: var(--text-main);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .panel-toggle-btn:hover {
+      background: rgba(18, 28, 52, 0.85);
+      border-color: rgba(180, 210, 255, 0.38);
+    }
+
+    .control-panel {
+      width: 296px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 15px 16px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .control-panel.collapsed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px) scale(0.98);
+      display: none;
+    }
+
+    .section-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Mode Segmented Switch */
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.28);
+      padding: 4px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 8px 6px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.76rem;
+      font-weight: 600;
+      line-height: 1.25;
+      transition: all 0.22s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .mode-btn small {
+      font-size: 0.64rem;
+      font-weight: 400;
+      opacity: 0.8;
+    }
+
+    .mode-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .mode-btn.active[data-mode="july4"] {
+      background: linear-gradient(135deg, rgba(44, 92, 194, 0.78), rgba(188, 72, 68, 0.68));
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(72, 120, 220, 0.35);
+    }
+
+    .mode-btn.active[data-mode="nye"] {
+      background: linear-gradient(135deg, rgba(46, 54, 112, 0.85), rgba(184, 138, 48, 0.72));
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(212, 168, 68, 0.32);
+    }
+
+    /* Sliders */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.8rem;
+    }
+
+    .slider-value {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: #cfe4ff;
+      font-size: 0.8rem;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #e9f3ff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #e9f3ff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    /* Size Range Bar */
+    .range-preview {
+      position: relative;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+      margin-bottom: 2px;
+    }
+
+    .range-preview-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #5daeff, #f7c96e);
+      transition: left 0.08s ease, width 0.08s ease;
+    }
+
+    .dual-sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .mini-slider {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mini-slider label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Action Buttons */
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .action-btn {
+      border: 1px solid rgba(150, 195, 255, 0.25);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4f8ff;
+      padding: 9px 10px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .action-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(165, 210, 255, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .action-btn:active {
+      transform: translateY(0);
+    }
+
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(64, 134, 240, 0.85), rgba(105, 86, 224, 0.8));
+      border-color: rgba(150, 200, 255, 0.45);
+      box-shadow: 0 4px 16px rgba(64, 134, 240, 0.28);
+    }
+
+    .action-btn.primary:hover {
+      background: linear-gradient(135deg, rgba(78, 148, 255, 0.92), rgba(122, 102, 240, 0.88));
+    }
+
+    .action-btn.finale {
+      background: linear-gradient(135deg, rgba(218, 132, 42, 0.82), rgba(204, 62, 86, 0.82));
+      border-color: rgba(255, 198, 130, 0.4);
+    }
+
+    .action-btn.finale:hover {
+      background: linear-gradient(135deg, rgba(235, 148, 54, 0.92), rgba(224, 76, 100, 0.92));
+    }
+
+    .action-btn.barrage {
+      width: 100%;
+      background: linear-gradient(135deg, rgba(168, 118, 36, 0.72), rgba(74, 104, 188, 0.72));
+      border-color: rgba(248, 206, 122, 0.36);
+    }
+
+    .action-btn.barrage:hover {
+      background: linear-gradient(135deg, rgba(196, 140, 48, 0.85), rgba(92, 126, 214, 0.85));
+    }
+
+    /* Toggle pills row */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 2px;
+    }
+
+    .switch-label {
+      font-size: 0.78rem;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch.on {
+      background: rgba(82, 166, 255, 0.85);
+    }
+
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s ease;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    .toggle-switch.on::after {
+      transform: translateX(16px);
+    }
+
+    /* Report acoustic meter */
+    .report-meter {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .report-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+      width: 24px;
+    }
+
+    .report-bars span {
+      display: block;
+      width: 3px;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--gold);
+      transition: height 0.08s ease;
+    }
+
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.09);
+      margin: -2px 0;
+    }
+
+    .hint-footer {
+      font-size: 0.69rem;
+      color: rgba(205, 220, 250, 0.56);
+      line-height: 1.4;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .hint-footer kbd {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
+      padding: 1px 4px;
+      font-family: inherit;
+      font-size: 0.66rem;
+      color: #dbeaff;
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 600px) {
+      .control-panel {
+        width: calc(100vw - 32px);
+        max-width: 320px;
+      }
+      .title-overlay {
+        top: 14px;
+        left: 14px;
+      }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="mode-july4">
+  <div id="canvas-container"></div>
+
+  <div class="title-overlay">
+    <h1>Lakefront Fireworks</h1>
+    <div class="title-subtitle">
+      <span class="mode-dot"></span>
+      <span id="mode-caption">July 4th · Blue Hour</span>
+      <span>·</span>
+      <span id="stats-caption">0 active bursts</span>
+    </div>
+  </div>
+
+  <div id="audio-banner" title="Click to enable firework reports and lake echo audio">
+    <span class="pulse-ring"></span>
+    <span>Click anywhere to enable firework sound reports</span>
+  </div>
+
+  <div class="controls-wrapper">
+    <button id="toggle-panel-btn" class="panel-toggle-btn" aria-label="Toggle controls">
+      <span id="toggle-panel-icon">✕</span>
+      <span id="toggle-panel-label">Controls</span>
+    </button>
+
+    <div id="control-panel" class="control-panel">
+      <!-- Mode Selector -->
+      <div>
+        <div class="section-label">
+          <span>Display Setting</span>
+        </div>
+        <div class="mode-switch">
+          <button class="mode-btn active" data-mode="july4">
+            <span>July 4th</span>
+            <small>Blue Hour</small>
+          </button>
+          <button class="mode-btn" data-mode="nye">
+            <span>New Year's Eve</span>
+            <small>Midnight</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Number of Bursts -->
+      <div class="control-group">
+        <div class="slider-row">
+          <span>Number of Bursts</span>
+          <span class="slider-value" id="burst-count-val">5 bursts</span>
+        </div>
+        <input type="range" id="burst-count-slider" min="1" max="20" step="1" value="5" />
+      </div>
+
+      <!-- Shell Size Range -->
+      <div class="control-group">
+        <div class="slider-row">
+          <span>Burst Size Range</span>
+          <span class="slider-value" id="size-range-val">5" – 12"</span>
+        </div>
+        <div class="range-preview">
+          <div class="range-preview-fill" id="size-range-fill"></div>
+        </div>
+        <div class="dual-sliders">
+          <div class="mini-slider">
+            <label><span>Min Size</span><span id="min-size-val">5"</span></label>
+            <input type="range" id="min-size-slider" min="3" max="16" step="1" value="5" />
+          </div>
+          <div class="mini-slider">
+            <label><span>Max Size</span><span id="max-size-val">12"</span></label>
+            <input type="range" id="max-size-slider" min="3" max="16" step="1" value="12" />
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Launch Actions -->
+      <div class="btn-row">
+        <button id="fire-volley-btn" class="action-btn primary">Launch Volley</button>
+        <button id="finale-btn" class="action-btn finale">Grand Finale</button>
+      </div>
+      <button id="barrage-btn" class="action-btn barrage">Rocket Barrage (20)</button>
+
+      <!-- Auto Show & Audio Reports -->
+      <div class="toggle-row">
+        <div class="switch-label" id="auto-show-row">
+          <div class="toggle-switch on" id="auto-show-toggle"></div>
+          <span>Auto Display</span>
+        </div>
+        <div class="switch-label" id="sound-row">
+          <div class="toggle-switch on" id="sound-toggle"></div>
+          <span>Reports</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="slider-row">
+          <span style="display:flex;align-items:center;gap:8px;">
+            <span>Report Volume</span>
+            <span class="report-bars" id="report-bars" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+            </span>
+          </span>
+          <span class="slider-value" id="volume-val">80%</span>
+        </div>
+        <input type="range" id="volume-slider" min="0" max="100" step="1" value="80" />
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="hint-footer">
+        <span>Click sky to launch · Drag to orbit</span>
+        <span><kbd>Space</kbd> volley · <kbd>B</kbd> barrage</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+    // =========================================================================
+    // CONFIGURATION & APPLICATION STATE
+    // =========================================================================
+    const state = {
+      mode: 'july4',       // 'july4' | 'nye'
+      modeMix: 0.0,        // 0 = July 4 Blue Hour, 1 = NYE Midnight
+      targetModeMix: 0.0,
+      burstCount: 5,       // 1..20 bursts per volley
+      minSize: 5,          // 3..16 inch shell
+      maxSize: 12,         // 3..16 inch shell
+      autoShow: true,
+      soundEnabled: true,
+      volume: 0.8,
+      audioUnlocked: false,
+      activeBursts: 0,
+      reportEnergy: 0,
+    };
+
+    const SHELL_TYPES = [
+      'chrysanthemum',
+      'peony',
+      'willow',
+      'ring',
+      'palm',
+      'crossette',
+      'strobe',
+      'crackle',
+      'doubleRing'
+    ];
+
+    const PALETTES = {
+      july4: [
+        // Patriotic classics & summer twilight brilliance
+        [0xff2a3c, 0xffffff, 0x2b74ff],
+        [0xff3347, 0xffd166],
+        [0x3282ff, 0x99d6ff, 0xffffff],
+        [0xff2e4c, 0xfff5e4],
+        [0xffb84d, 0xffe699, 0xffffff],
+        [0x266bff, 0xff3b52, 0xf2f7ff],
+        [0xff5e3a, 0xffd25a, 0xff2c55],
+        [0x45d9ff, 0xffffff, 0x3b6dff],
+      ],
+      nye: [
+        // Champagne gold, platinum, icy cyan, royal violet, festive jewel tones
+        [0xffd56b, 0xfff4d2, 0xffae33],
+        [0xe6f2ff, 0x8cd3ff, 0xffffff],
+        [0xffcc4d, 0xff8c2b, 0xfff2c2],
+        [0xb678ff, 0x6ce5ff, 0xffffff],
+        [0x3df5c4, 0x99ffe6, 0xffdf7a],
+        [0xff5c97, 0xffd875, 0xffffff],
+        [0x70b8ff, 0xd8ebff, 0xffd166],
+        [0xffdf80, 0xe8efff, 0xc792ff],
+      ],
+    };
+
+    // =========================================================================
+    // PROCEDURAL PYROTECHNIC AUDIO ENGINE (WEB AUDIO API)
+    // =========================================================================
+    class PyrotechnicAudio {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.compressor = null;
+        this.reverb = null;
+        this.reverbSend = null;
+        this.noiseBuffer = null;
+        this.brownNoiseBuffer = null;
+        this.enabled = true;
+        this.volume = 0.8;
+      }
+
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+          return true;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return false;
+
+        this.ctx = new AudioCtx();
+
+        // Master compressor prevents clipping during 20-burst grand finales
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -10;
+        this.compressor.knee.value = 18;
+        this.compressor.ratio.value = 6;
+        this.compressor.attack.value = 0.003;
+        this.compressor.release.value = 0.22;
+
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.enabled ? this.volume : 0.0001;
+
+        this.compressor.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+
+        // Lake & distant shoreline acoustic echo (stereo impulse response)
+        this.reverb = this.ctx.createConvolver();
+        this.reverb.buffer = this.createLakeReverbIR(2.8);
+
+        const reverbFilter = this.ctx.createBiquadFilter();
+        reverbFilter.type = 'lowpass';
+        reverbFilter.frequency.value = 1150;
+
+        this.reverbSend = this.ctx.createGain();
+        this.reverbSend.gain.value = 0.62;
+        this.reverbSend.connect(this.reverb);
+        this.reverb.connect(reverbFilter);
+        reverbFilter.connect(this.compressor);
+
+        // Pre-bake reusable white & brown noise buffers
+        this.noiseBuffer = this.createNoiseBuffer(2.5, 'white');
+        this.brownNoiseBuffer = this.createNoiseBuffer(2.5, 'brown');
+
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        return true;
+      }
+
+      createNoiseBuffer(durationSec, type = 'white') {
+        const sr = this.ctx.sampleRate;
+        const len = Math.floor(sr * durationSec);
+        const buf = this.ctx.createBuffer(2, len, sr);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = buf.getChannelData(ch);
+          let last = 0;
+          for (let i = 0; i < len; i++) {
+            const w = Math.random() * 2 - 1;
+            if (type === 'brown') {
+              last = (last + 0.045 * w) / 1.045;
+              data[i] = Math.max(-1, Math.min(1, last * 4.2));
+            } else {
+              data[i] = w;
+            }
+          }
+        }
+        return buf;
+      }
+
+      createLakeReverbIR(durationSec) {
+        const sr = this.ctx.sampleRate;
+        const len = Math.floor(sr * durationSec);
+        const buf = this.ctx.createBuffer(2, len, sr);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = buf.getChannelData(ch);
+          let lp = 0;
+          for (let i = 0; i < len; i++) {
+            const t = i / sr;
+            // Water reflection slapback + distant valley roll
+            const decay = Math.exp(-t * 1.65) * 0.72 + Math.exp(-t * 0.65) * 0.28;
+            const earlyWater = (t > 0.06 && t < 0.14) ? 1.45 : 1.0;
+            const hillEcho = (t > 0.34 && t < 0.56) ? 1.35 : 1.0;
+            const raw = (Math.random() * 2 - 1) * decay * earlyWater * hillEcho;
+            // Smooth progressively darker over time
+            const alpha = Math.max(0.05, 0.35 * Math.exp(-t * 1.1));
+            lp = lp + alpha * (raw - lp);
+            data[i] = lp * 1.9;
+          }
+        }
+        return buf;
+      }
+
+      setVolume(v) {
+        this.volume = v;
+        if (this.masterGain && this.ctx) {
+          const target = this.enabled ? Math.max(0.0001, v) : 0.0001;
+          this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+        }
+      }
+
+      setEnabled(flag) {
+        this.enabled = flag;
+        this.setVolume(this.volume);
+      }
+
+      isReady() {
+        return this.ctx && this.ctx.state === 'running' && this.enabled && this.volume > 0.005;
+      }
+
+      // Subtle mortar launch thump ("thwump")
+      playLaunch(pan = 0, sizeNorm = 0.5) {
+        if (!this.isReady()) return;
+        const now = this.ctx.currentTime;
+
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+        panner.connect(this.compressor);
+        panner.connect(this.reverbSend);
+
+        // Low tube thump
+        const osc = this.ctx.createOscillator();
+        const oscGain = this.ctx.createGain();
+        osc.type = 'sine';
+        const baseFreq = 135 - sizeNorm * 40;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.11);
+
+        oscGain.gain.setValueAtTime(0.001, now);
+        oscGain.gain.linearRampToValueAtTime(0.16 + sizeNorm * 0.1, now + 0.008);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+
+        osc.connect(oscGain);
+        oscGain.connect(panner);
+        osc.start(now);
+        osc.stop(now + 0.16);
+
+        // Soft propellant whoosh
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(750 + sizeNorm * 220, now);
+        bp.frequency.exponentialRampToValueAtTime(240, now + 0.24);
+        bp.Q.value = 1.1;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.075 + sizeNorm * 0.04, now + 0.015);
+        nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+
+        noise.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(panner);
+        noise.start(now, Math.random() * 1.2, 0.28);
+      }
+
+      // Main Firework Explosion Report (crack + chest-thumping boom + rolling lake rumble)
+      playReport({ pan = 0, sizeNorm = 0.5, distance = 90, type = 'chrysanthemum', isSecondary = false } = {}) {
+        // Trigger visual acoustic meter even when scheduled
+        const delay = isSecondary ? 0.02 : Math.min(0.32, Math.max(0.04, (distance - 40) / 360));
+        setTimeout(() => {
+          state.reportEnergy = Math.min(1.0, state.reportEnergy + (isSecondary ? 0.35 : 0.45 + sizeNorm * 0.55));
+        }, delay * 1000);
+
+        if (!this.isReady()) return;
+
+        const now = this.ctx.currentTime + delay;
+        const power = isSecondary ? (0.42 + sizeNorm * 0.25) : (0.58 + sizeNorm * 0.65);
+
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.92, Math.min(0.92, pan));
+
+        const dryGain = this.ctx.createGain();
+        dryGain.gain.value = 0.92;
+        const wetGain = this.ctx.createGain();
+        wetGain.gain.value = isSecondary ? 0.45 : (0.7 + sizeNorm * 0.35);
+
+        panner.connect(dryGain);
+        dryGain.connect(this.compressor);
+        panner.connect(wetGain);
+        wetGain.connect(this.reverbSend);
+
+        // Layer 1: Sharp supersonic shell-rupture crack
+        const crack = this.ctx.createBufferSource();
+        crack.buffer = this.noiseBuffer;
+        const crackFilter = this.ctx.createBiquadFilter();
+        crackFilter.type = 'bandpass';
+        crackFilter.frequency.setValueAtTime(isSecondary ? 2200 : (1650 - sizeNorm * 550), now);
+        crackFilter.Q.value = 0.7;
+
+        const crackGain = this.ctx.createGain();
+        crackGain.gain.setValueAtTime(0.001, now);
+        crackGain.gain.linearRampToValueAtTime(0.55 * power, now + 0.004);
+        crackGain.gain.exponentialRampToValueAtTime(0.001, now + (isSecondary ? 0.065 : 0.11 + sizeNorm * 0.06));
+
+        crack.connect(crackFilter);
+        crackFilter.connect(crackGain);
+        crackGain.connect(panner);
+        crack.start(now, Math.random() * 1.4, 0.25);
+
+        // Layer 2: Deep booming shockwave (filtered brown noise)
+        const boom = this.ctx.createBufferSource();
+        boom.buffer = this.brownNoiseBuffer;
+        const boomLP = this.ctx.createBiquadFilter();
+        boomLP.type = 'lowpass';
+        const startCutoff = 480 - sizeNorm * 160;
+        boomLP.frequency.setValueAtTime(startCutoff, now);
+        boomLP.frequency.exponentialRampToValueAtTime(52, now + 0.45 + sizeNorm * 0.55);
+
+        const boomGain = this.ctx.createGain();
+        boomGain.gain.setValueAtTime(0.001, now);
+        boomGain.gain.linearRampToValueAtTime(0.88 * power, now + 0.012);
+        boomGain.gain.exponentialRampToValueAtTime(0.001, now + (isSecondary ? 0.35 : 0.65 + sizeNorm * 0.75));
+
+        boom.connect(boomLP);
+        boomLP.connect(boomGain);
+        boomGain.connect(panner);
+        boom.start(now, Math.random() * 1.1, 1.6);
+
+        // Layer 3: Sub-bass pressure thump
+        if (!isSecondary) {
+          const sub = this.ctx.createOscillator();
+          const subGain = this.ctx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(98 - sizeNorm * 30, now);
+          sub.frequency.exponentialRampToValueAtTime(24, now + 0.26 + sizeNorm * 0.16);
+
+          subGain.gain.setValueAtTime(0.001, now);
+          subGain.gain.linearRampToValueAtTime(0.46 * power, now + 0.008);
+          subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.34 + sizeNorm * 0.22);
+
+          sub.connect(subGain);
+          subGain.connect(panner);
+          sub.start(now);
+          sub.stop(now + 0.62);
+        }
+
+        // Layer 4: Type-specific post-report effects (crackle dragon-eggs or willow shimmer)
+        if (type === 'crackle') {
+          this.scheduleCrackles(now + 0.28, pan, sizeNorm);
+        } else if (type === 'willow' || type === 'palm') {
+          this.scheduleSparkleHiss(now + 0.08, pan, sizeNorm);
+        }
+      }
+
+      scheduleCrackles(startTime, pan, sizeNorm) {
+        if (!this.isReady()) return;
+        const count = Math.floor(14 + sizeNorm * 18);
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+        panner.connect(this.compressor);
+        panner.connect(this.reverbSend);
+
+        for (let i = 0; i < count; i++) {
+          const t = startTime + Math.random() * (0.55 + sizeNorm * 0.45);
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'bandpass';
+          hp.frequency.value = 2600 + Math.random() * 2800;
+          hp.Q.value = 2.0;
+
+          const g = this.ctx.createGain();
+          const amp = 0.12 + Math.random() * 0.18;
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(amp, t + 0.002);
+          g.gain.exponentialRampToValueAtTime(0.0008, t + 0.025 + Math.random() * 0.02);
+
+          src.connect(hp);
+          hp.connect(g);
+          g.connect(panner);
+          src.start(t, Math.random() * 1.8, 0.06);
+        }
+      }
+
+      // Screaming/whooshing sky-rocket ascent for 20-rocket barrages
+      playRocketWhoosh(pan = 0, delay = 0, pitchFactor = 1.0) {
+        if (!this.isReady()) return;
+        const now = this.ctx.currentTime + delay;
+        const dur = 0.85 + Math.random() * 0.45;
+
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.92, Math.min(0.92, pan));
+        panner.connect(this.compressor);
+        panner.connect(this.reverbSend);
+
+        // Rising propellant hiss/roar
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(900 * pitchFactor, now);
+        bp.frequency.exponentialRampToValueAtTime(2400 * pitchFactor, now + dur * 0.65);
+        bp.frequency.exponentialRampToValueAtTime(1250 * pitchFactor, now + dur);
+        bp.Q.value = 1.8;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.11, now + 0.05);
+        nGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+        noise.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(panner);
+        noise.start(now, Math.random() * 1.1, dur + 0.05);
+
+        // Subtle pyrotechnic sky-rocket whistle harmonic
+        if (Math.random() < 0.65) {
+          const osc = this.ctx.createOscillator();
+          const oGain = this.ctx.createGain();
+          osc.type = 'sine';
+          const fStart = (1450 + Math.random() * 650) * pitchFactor;
+          osc.frequency.setValueAtTime(fStart, now);
+          osc.frequency.exponentialRampToValueAtTime(fStart * 1.42, now + dur * 0.45);
+          osc.frequency.exponentialRampToValueAtTime(fStart * 0.88, now + dur);
+
+          oGain.gain.setValueAtTime(0.0005, now);
+          oGain.gain.linearRampToValueAtTime(0.018, now + 0.08);
+          oGain.gain.exponentialRampToValueAtTime(0.0004, now + dur);
+
+          osc.connect(oGain);
+          oGain.connect(panner);
+          osc.start(now);
+          osc.stop(now + dur + 0.02);
+        }
+      }
+
+      scheduleSparkleHiss(startTime, pan, sizeNorm) {
+        if (!this.isReady()) return;
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+        panner.connect(this.compressor);
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 3800;
+
+        const g = this.ctx.createGain();
+        const dur = 0.8 + sizeNorm * 0.65;
+        g.gain.setValueAtTime(0.001, startTime);
+        g.gain.linearRampToValueAtTime(0.055 + sizeNorm * 0.035, startTime + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.0008, startTime + dur);
+
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(panner);
+        src.start(startTime, Math.random() * 0.8, dur + 0.1);
+      }
+    }
+
+    const audio = new PyrotechnicAudio();
+
+    function unlockAudio() {
+      if (audio.init()) {
+        state.audioUnlocked = true;
+        const banner = document.getElementById('audio-banner');
+        if (banner) banner.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // THREE.JS SCENE, CAMERA, RENDERER & POST-PROCESSING
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(
+      52,
+      window.innerWidth / window.innerHeight,
+      0.5,
+      1200
+    );
+    camera.position.set(0, 10.5, 78);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 18, -32);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.enablePan = false;
+    controls.minDistance = 36;
+    controls.maxDistance = 145;
+    controls.minPolarAngle = Math.PI * 0.24;
+    controls.maxPolarAngle = Math.PI * 0.492; // Keep camera gracefully above the lake
+    controls.update();
+
+    // Post-processing pipeline with selective HDR Bloom
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    // HDR soft-clamp before bloom. At the instant a shell bursts, hundreds of additive
+    // spark heads overlap on one pixel (values in the hundreds); the bloom's truncated
+    // separable blur then smears that into a visible square. Compress only the extremes.
+    const hdrClampPass = new ShaderPass({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        void main() {
+          vec4 c = texture2D(tDiffuse, vUv);
+          float m = max(c.r, max(c.g, c.b));
+          const float knee = 2.5;
+          // Linear below the knee, then rolls off smoothly toward ~2x knee
+          float scale = m > knee ? (knee + (m - knee) / (1.0 + (m - knee) / knee)) / m : 1.0;
+          gl_FragColor = vec4(c.rgb * scale, c.a);
+        }
+      `,
+    });
+    composer.addPass(hdrClampPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.84, // lush pyrotechnic glow
+      0.56, // radius
+      0.42  // threshold: twilight sky (<0.25 linear) stays velvety, sparks & reflections bloom
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    // Planar reflection camera & HDR half-res render target
+    const reflectCamera = camera.clone();
+    const reflectTarget = new THREE.WebGLRenderTarget(
+      Math.max(256, Math.floor(window.innerWidth * 0.5)),
+      Math.max(256, Math.floor(window.innerHeight * 0.5)),
+      {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        type: THREE.HalfFloatType,
+      }
+    );
+
+    // Subtle ambient & directional moonlight/twilight lighting for shorelines & barges
+    const hemiLight = new THREE.HemisphereLight(0x3a64ad, 0x0b1528, 0.7);
+    scene.add(hemiLight);
+
+    const skyDirLight = new THREE.DirectionalLight(0xaac8ff, 0.55);
+    skyDirLight.position.set(-40, 65, -110);
+    scene.add(skyDirLight);
+
+    // Dynamic pool of burst flash lights (illuminates shoreline, barges, smoke & lake waves)
+    const MAX_BURST_LIGHTS = 6;
+    const burstLights = [];
+    const burstLightPositions = [];
+    const burstLightColors = [];
+
+    for (let i = 0; i < MAX_BURST_LIGHTS; i++) {
+      const pl = new THREE.PointLight(0xffffff, 0, 180, 1.5);
+      pl.position.set(0, -100, 0);
+      scene.add(pl);
+      burstLights.push({
+        light: pl,
+        age: 99,
+        maxAge: 1,
+        baseIntensity: 0,
+        color: new THREE.Color(1, 1, 1),
+      });
+      burstLightPositions.push(new THREE.Vector3(0, -100, 0));
+      burstLightColors.push(new THREE.Vector3(0, 0, 0));
+    }
+
+    function assignBurstLight(pos, color, intensity, duration = 0.9) {
+      // Pick oldest or weakest slot
+      let bestIdx = 0;
+      let lowestScore = Infinity;
+      for (let i = 0; i < MAX_BURST_LIGHTS; i++) {
+        const slot = burstLights[i];
+        const remaining = Math.max(0, 1 - slot.age / slot.maxAge) * slot.baseIntensity;
+        if (remaining < lowestScore) {
+          lowestScore = remaining;
+          bestIdx = i;
+        }
+      }
+      const slot = burstLights[bestIdx];
+      slot.light.position.copy(pos);
+      slot.light.color.copy(color);
+      slot.color.copy(color);
+      slot.baseIntensity = intensity;
+      slot.age = 0;
+      slot.maxAge = duration;
+    }
+
+    // =========================================================================
+    // SKY DOME SHADER (JULY 4 BLUE HOUR <-> NYE MIDNIGHT)
+    // =========================================================================
+    const skyUniforms = {
+      uTime: { value: 0 },
+      uModeMix: { value: 0 }, // 0 = July 4 Blue Hour, 1 = NYE Midnight
+      uMoonDir: { value: new THREE.Vector3(0.28, 0.36, -0.89).normalize() },
+      uSunsetDir: { value: new THREE.Vector3(-0.35, 0.06, -0.93).normalize() },
+    };
+
+    const skyGeo = new THREE.SphereGeometry(520, 48, 32);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: skyUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uModeMix;
+        uniform vec3 uMoonDir;
+        uniform vec3 uSunsetDir;
+        varying vec3 vWorldDir;
+
+        // Simple 2D value noise for wispy clouds & faint night haze
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p = rot * p * 2.03;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+
+          // --- JULY 4TH: DEEPER LATE BLUE HOUR GRADIENT (linear space for OutputPass sRGB) ---
+          vec3 j4Zenith  = vec3(0.0018, 0.0062, 0.029);
+          vec3 j4Mid     = vec3(0.0068, 0.0195, 0.066);
+          vec3 j4Low     = vec3(0.0195, 0.0320, 0.082);
+          vec3 j4Horizon = vec3(0.0820, 0.0340, 0.050);
+
+          vec3 julySky = mix(j4Horizon, j4Low, smoothstep(0.0, 0.13, h));
+          julySky = mix(julySky, j4Mid, smoothstep(0.10, 0.36, h));
+          julySky = mix(julySky, j4Zenith, smoothstep(0.30, 0.82, h));
+
+          // Lingering warm twilight afterglow low on the western horizon
+          float sunAlign = max(dot(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), uSunsetDir), 0.0);
+          float afterglow = pow(sunAlign, 4.2) * exp(-h * 9.5);
+          float wideGlow  = pow(sunAlign, 1.7) * exp(-h * 5.2);
+          julySky += vec3(0.145, 0.042, 0.026) * afterglow * 0.72;
+          julySky += vec3(0.052, 0.020, 0.044) * wideGlow * 0.38;
+
+          // --- NEW YEAR'S EVE: MIDNIGHT GRADIENT (linear space) ---
+          vec3 nyeZenith  = vec3(0.0005, 0.0012, 0.0045);
+          vec3 nyeMid     = vec3(0.0022, 0.0052, 0.0165);
+          vec3 nyeHorizon = vec3(0.0085, 0.0145, 0.0320);
+
+          vec3 nyeSky = mix(nyeHorizon, nyeMid, smoothstep(0.0, 0.24, h));
+          nyeSky = mix(nyeSky, nyeZenith, smoothstep(0.20, 0.75, h));
+
+          // Distant harbor/city subtle warm glow along the far shore
+          float cityBand = exp(-h * 16.0) * smoothstep(-0.15, -0.82, dir.z);
+          nyeSky += vec3(0.038, 0.024, 0.014) * cityBand * 0.85;
+
+          // Blend between July 4 and NYE
+          vec3 col = mix(julySky, nyeSky, uModeMix);
+
+          // (Clouds are rendered as a separate lit layer above the stars — see CLOUD LAYER)
+
+          // Winter Moon & delicate halo (NYE Midnight only — hidden during July 4 Blue Hour)
+          float moonDot = max(dot(dir, uMoonDir), 0.0);
+          float moonVis = smoothstep(0.28, 1.0, uModeMix);
+
+          float moonHalo = pow(moonDot, 90.0) * 0.08 + pow(moonDot, 650.0) * 0.22;
+          col += vec3(0.62, 0.76, 1.0) * moonHalo * moonVis;
+
+          // Crisp realistic-size lunar disc with subtle mare detail
+          float moonDisc = smoothstep(0.99974, 0.99983, moonDot);
+          if (moonDisc > 0.001 && moonVis > 0.001) {
+            vec3 moonRight = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
+            vec3 moonUp = cross(uMoonDir, moonRight);
+            vec2 mUV = vec2(dot(dir - uMoonDir, moonRight), dot(dir - uMoonDir, moonUp)) * 75.0;
+            float mare = fbm(mUV * 1.5 + vec2(2.3, 1.1));
+            vec3 moonColor = mix(vec3(0.48, 0.54, 0.64), vec3(0.85, 0.84, 0.78), mare) * 1.15;
+            col = mix(col, moonColor, moonDisc * moonVis);
+          }
+
+          // Horizon mist band smoothing into lake water
+          float mist = exp(-abs(dir.y) * 28.0);
+          vec3 mistCol = mix(vec3(0.032, 0.027, 0.054), vec3(0.006, 0.011, 0.025), uModeMix);
+          col = mix(col, mistCol, mist * 0.45);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyMesh);
+
+    // =========================================================================
+    // TWINKLING STARFIELD
+    // =========================================================================
+    const starCount = 1600;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const starSizes = new Float32Array(starCount);
+    const starPhases = new Float32Array(starCount);
+
+    for (let i = 0; i < starCount; i++) {
+      // Upper hemisphere only (above horizon)
+      const theta = Math.random() * Math.PI * 2;
+      const u = Math.pow(Math.random(), 0.72); // slightly more toward upper sky
+      const phi = Math.acos(0.05 + u * 0.95);
+      const r = 460;
+      starPositions[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+      // Realistic star temperature tints
+      const tint = Math.random();
+      const c = new THREE.Color();
+      if (tint < 0.25) c.setRGB(0.76, 0.86, 1.0);
+      else if (tint < 0.75) c.setRGB(0.96, 0.97, 1.0);
+      else c.setRGB(1.0, 0.91, 0.76);
+      starColors[i * 3]     = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+
+      starSizes[i] = 1.2 + Math.pow(Math.random(), 3.0) * 3.8;
+      starPhases[i] = Math.random() * Math.PI * 2;
+    }
+
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+    starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+
+    const starUniforms = {
+      uTime: { value: 0 },
+      uModeMix: { value: 0 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+    };
+
+    const starMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: starUniforms,
+      vertexShader: /* glsl */ `
+        attribute float aSize;
+        attribute float aPhase;
+        attribute vec3 color;
+        uniform float uTime;
+        uniform float uModeMix;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+
+          float elev = normalize(position).y;
+          float twinkle = 0.65 + 0.35 * sin(uTime * (1.8 + fract(aPhase) * 2.4) + aPhase * 7.0);
+
+          // In July 4 late blue hour, brighter early evening stars peek out near the upper sky
+          float julyVis = smoothstep(0.22, 0.62, elev) * smoothstep(2.0, 4.0, aSize) * 0.65;
+          float nyeVis  = smoothstep(0.04, 0.22, elev) * 0.95;
+
+          vAlpha = mix(julyVis, nyeVis, uModeMix) * twinkle;
+          vColor = color;
+          gl_PointSize = aSize * uPixelRatio * (0.75 + 0.25 * uModeMix);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float r = length(d);
+          if (r > 0.5) discard;
+          float core = exp(-r * r * 18.0);
+          gl_FragColor = vec4(vColor * core * 1.25, core * vAlpha);
+        }
+      `,
+    });
+    const starPoints = new THREE.Points(starGeo, starMat);
+    starPoints.renderOrder = -2;          // stars first, so clouds can drift in front of them
+    scene.add(starPoints);
+
+    // =========================================================================
+    // CLOUD LAYER: drifting clouds lit by twilight, moon, city glow & firework bursts
+    // =========================================================================
+    // Rendered on an inner dome after the stars (so clouds hide stars & the moon), but
+    // shaded as a flat deck at CLOUD_ALT so perspective, drift & burst lighting are physical.
+    const cloudUniforms = {
+      uTime: { value: 0 },
+      uModeMix: { value: 0 },
+      uMoonDir: { value: skyUniforms.uMoonDir.value },
+      uSunsetDir: { value: skyUniforms.uSunsetDir.value },
+      uBurstPos: { value: burstLightPositions },
+      uBurstCol: { value: burstLightColors },
+    };
+    const cloudMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: cloudUniforms,
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        #define NUM_LIGHTS 6
+        #define CLOUD_ALT 170.0
+        uniform float uTime;
+        uniform float uModeMix;
+        uniform vec3 uMoonDir;
+        uniform vec3 uSunsetDir;
+        uniform vec3 uBurstPos[NUM_LIGHTS];
+        uniform vec3 uBurstCol[NUM_LIGHTS];
+        varying vec3 vWorldPos;
+
+        float hash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm(vec2 p, int octaves) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 6; i++) {
+            if (i >= octaves) break;
+            v += a * noise(p);
+            p = rot * p * 2.03 + 1.7;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        float cloudDensity(vec2 uv, float cov) {
+          float n = fbm(uv, 6);
+          return smoothstep(cov, cov + 0.26, n);
+        }
+
+        void main() {
+          vec3 dir = normalize(vWorldPos - cameraPosition);
+          if (dir.y < 0.012) discard;
+
+          // Intersect the view ray with the cloud deck
+          float t = (CLOUD_ALT - cameraPosition.y) / dir.y;
+          vec3 P = cameraPosition + dir * t;
+
+          // Drift with the breeze (~5 m/s) and slowly evolve shapes
+          vec2 wind = vec2(0.94, 0.34);
+          vec2 uv = P.xz / 320.0 + wind * uTime * 0.016;
+          vec2 warp = vec2(fbm(uv * 0.55 + vec2(1.3, 8.1) + uTime * 0.004, 3),
+                           fbm(uv * 0.55 + vec2(6.7, 2.9) - uTime * 0.003, 3));
+          uv += (warp - 0.5) * 0.7;
+
+          // Large-scale coverage variation: clear gaps between cloud banks
+          float cov = mix(0.50, 0.47, uModeMix) + (noise(uv * 0.22 + 3.1) - 0.5) * 0.22;
+          float dens = cloudDensity(uv, cov);
+          if (dens < 0.003) discard;
+
+          // Self-shadowing: march a short step toward the dominant light in cloud space
+          vec3 keyDir = normalize(mix(uSunsetDir, uMoonDir, uModeMix));
+          vec2 toKey = normalize(keyDir.xz + 1e-4);
+          float densK = cloudDensity(uv + toKey * 0.045, cov);
+          float thin = 1.0 - dens;                         // wispy edges
+          float transK = exp(-densK * 2.2);                // light reaching this column
+
+          // --- Ambient sky light (scattered from above), darker in thick cores
+          vec3 amb = mix(vec3(0.0060, 0.0100, 0.0250), vec3(0.0016, 0.0028, 0.0070), uModeMix);
+          vec3 col = amb * (0.55 + 0.45 * thin);
+
+          // --- July 4 blue hour: sun just below the western horizon lights undersides pink/orange
+          vec2 dXZ = normalize(dir.xz + 1e-4);
+          float az = max(dot(dXZ, normalize(uSunsetDir.xz)), 0.0);
+          float sunLit = pow(az, 2.2) * (0.35 + 0.65 * exp(-dir.y * 3.5));
+          vec3 sunCol = mix(vec3(0.17, 0.055, 0.040), vec3(0.20, 0.09, 0.05), thin);
+          col += sunCol * sunLit * (0.35 + 0.65 * transK) * (1.0 - uModeMix);
+
+          // --- NYE midnight: moonlit tops glowing through, bright silver lining near the moon
+          float moonVis = smoothstep(0.28, 1.0, uModeMix);
+          float cosM = max(dot(dir, uMoonDir), 0.0);
+          float g = 0.7;                                   // forward-scattering phase (Henyey-Greenstein)
+          float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosM, 1.5) * 0.08;
+          vec3 moonCol = vec3(0.55, 0.63, 0.78);
+          col += moonCol * moonVis * (0.010 * transK + hg * 0.05 * thin * (0.4 + 0.6 * transK));
+
+          // --- City / shoreline light pollution warming the undersides toward the far shore
+          float shore = smoothstep(-0.1, -0.85, dir.z) * exp(-dir.y * 3.0);
+          col += mix(vec3(0.010, 0.007, 0.006), vec3(0.030, 0.019, 0.010), uModeMix) * shore;
+
+          // --- Firework bursts light the cloud base from below
+          for (int i = 0; i < NUM_LIGHTS; i++) {
+            vec3 lCol = uBurstCol[i];
+            if (lCol.r + lCol.g + lCol.b < 0.005) continue;
+            float d = distance(uBurstPos[i], P);
+            float atten = 1.0 / (1.0 + 0.00009 * d * d);
+            col += lCol * atten * (0.10 + 0.06 * thin);
+          }
+
+          // Fade into horizon mist & thin out at grazing angles (avoids tiling/aliasing)
+          float horizon = smoothstep(0.012, 0.11, dir.y);
+          vec3 mistCol = mix(vec3(0.032, 0.027, 0.054), vec3(0.006, 0.011, 0.025), uModeMix);
+          col = mix(mistCol, col, smoothstep(0.02, 0.22, dir.y) * 0.6 + 0.4);
+
+          float alpha = dens * horizon * mix(0.88, 0.80, uModeMix);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const cloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(440, 48, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      cloudMat
+    );
+    cloudMesh.renderOrder = -1;           // after stars, before fireworks & smoke
+    cloudMesh.frustumCulled = false;
+    scene.add(cloudMesh);
+
+    // =========================================================================
+    // DISTANT SHORELINE, TREELINE HILLS, NYE SKYLINE & FLOATING BARGES
+    // =========================================================================
+    // Layered rolling lakeside hills surrounding the far shore
+    function createShorelineRing() {
+      const group = new THREE.Group();
+
+      // Far wooded ridge arc (spans full horizon left-to-right, DoubleSide so never culled)
+      const segments = 220;
+      const radius = 206;
+      const geo = new THREE.BufferGeometry();
+      const verts = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const angle = -0.15 + t * (Math.PI + 0.30);
+        const x = Math.cos(angle) * radius;
+        const z = -Math.sin(angle) * radius + 14;
+
+        // Rolling forested hills + jagged pine treeline silhouettes
+        const hill =
+          3.8 +
+          Math.sin(t * Math.PI) * 7.2 +
+          Math.sin(t * 17.0 + 0.4) * 3.1 +
+          Math.sin(t * 43.0 + 1.7) * 1.5 +
+          Math.abs(Math.sin(t * 165.0)) * 1.35;
+
+        verts.push(x, -0.4, z);
+        uvs.push(t, 0);
+        verts.push(x, hill, z);
+        uvs.push(t, 1);
+
+        if (i < segments) {
+          const a = i * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+
+      const hillMat = new THREE.MeshStandardMaterial({
+        color: 0x050c1a,
+        roughness: 0.96,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      });
+      const hillMesh = new THREE.Mesh(geo, hillMat);
+      group.add(hillMesh);
+
+      // Closer low wooded peninsula silhouettes on far left and right framing the lake
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: 0x040914,
+        roughness: 0.95,
+      });
+      for (const side of [-1, 1]) {
+        const pGeo = new THREE.ConeGeometry(44, 13, 18);
+        pGeo.scale(1.6, 0.72, 0.9);
+        const pen = new THREE.Mesh(pGeo, sideMat);
+        pen.position.set(side * 144, 3.8, -94);
+        group.add(pen);
+
+        const pGeo2 = new THREE.ConeGeometry(34, 10, 16);
+        pGeo2.scale(1.8, 0.65, 0.8);
+        const pen2 = new THREE.Mesh(pGeo2, sideMat);
+        pen2.position.set(side * 128, 2.5, -54);
+        group.add(pen2);
+      }
+
+      return { group, hillMat, sideMat };
+    }
+
+    const shoreline = createShorelineRing();
+    scene.add(shoreline.group);
+
+    // Distant lakeside waterfront skyline (clustered downtown core tapering organically into hills for NYE)
+    const skylineGroup = new THREE.Group();
+    const buildingMat = new THREE.MeshStandardMaterial({
+      color: 0x03060f,
+      roughness: 0.85,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.0,
+    });
+    const buildingCount = 52;
+    const windowPositions = [];
+    const windowColors = [];
+    const windowPhases = [];
+
+    for (let i = 0; i < buildingCount; i++) {
+      const t = (i + Math.random() * 0.45) / buildingCount;
+      const angle = Math.PI * 0.22 + t * Math.PI * 0.56;
+      const dist = 186 + (Math.random() - 0.5) * 14;
+      const bx = Math.cos(angle) * dist;
+      const bz = -Math.sin(angle) * dist + 14;
+
+      // Natural skyline envelope: twin clusters tapering gracefully to low waterfront buildings
+      const c1 = Math.exp(-Math.pow((t - 0.46) * 4.2, 2));
+      const c2 = Math.exp(-Math.pow((t - 0.68) * 5.5, 2)) * 0.72;
+      const envelope = Math.max(c1, c2);
+
+      const bw = 3.2 + Math.random() * 4.4;
+      const bh = 2.6 + envelope * (6.8 + Math.random() * 9.5) + Math.random() * 2.4;
+      const bd = 3.6 + Math.random() * 4.0;
+
+      const bGeo = new THREE.BoxGeometry(bw, bh, bd);
+      const bMesh = new THREE.Mesh(bGeo, buildingMat);
+      bMesh.position.set(bx, bh * 0.5 - 0.2, bz);
+      bMesh.lookAt(0, bh * 0.5 - 0.2, 40);
+      skylineGroup.add(bMesh);
+
+      // Populate lit windows on the lake-facing facade
+      const rows = Math.floor(bh / 1.45);
+      const cols = Math.floor(bw / 1.25);
+      const dirToLake = new THREE.Vector3(-bx, 0, 40 - bz).normalize();
+      const right = new THREE.Vector3(-dirToLake.z, 0, dirToLake.x);
+      for (let r = 1; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (Math.random() > 0.48) continue;
+          const u = ((c + 0.5) / cols - 0.5) * (bw * 0.76);
+          const wy = r * 1.38 + 0.55;
+          const wx = bx + right.x * u + dirToLake.x * (bd * 0.52);
+          const wz = bz + right.z * u + dirToLake.z * (bd * 0.52);
+          windowPositions.push(wx, wy, wz);
+          const warm = Math.random();
+          if (warm < 0.68) windowColors.push(1.0, 0.80, 0.44);
+          else if (warm < 0.90) windowColors.push(0.95, 0.95, 1.0);
+          else windowColors.push(0.56, 0.82, 1.0);
+          windowPhases.push(Math.random() * Math.PI * 2);
+        }
+      }
+    }
+    // Add warm waterfront promenade lights right along the harbor waterline
+    for (let i = 0; i < 64; i++) {
+      const t = i / 63;
+      const angle = Math.PI * 0.20 + t * Math.PI * 0.60;
+      const dist = 178 + (Math.random() - 0.5) * 3;
+      windowPositions.push(Math.cos(angle) * dist, 0.65, -Math.sin(angle) * dist + 14);
+      windowColors.push(1.0, 0.76, 0.40);
+      windowPhases.push(Math.random() * Math.PI * 2);
+    }
+    scene.add(skylineGroup);
+
+    // Distant lakeside cabin / dock lights (July 4) + NYE waterfront city windows
+    const cabinPositions = [];
+    const cabinColors = [];
+    const cabinPhases = [];
+    for (let i = 0; i < 65; i++) {
+      const t = 0.08 + Math.random() * 0.84;
+      const angle = Math.PI * 0.08 + t * Math.PI * 0.84;
+      const dist = 204 + (Math.random() - 0.5) * 8;
+      cabinPositions.push(Math.cos(angle) * dist, 0.8 + Math.random() * 2.4, -Math.sin(angle) * dist + 14);
+      const c = Math.random() < 0.8 ? [1.0, 0.76, 0.44] : [1.0, 0.54, 0.34];
+      cabinColors.push(...c);
+      cabinPhases.push(Math.random() * Math.PI * 2);
+    }
+
+    function createShoreLights(positions, colors, phases, baseSize) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 1 },
+          uSize: { value: baseSize * Math.min(window.devicePixelRatio, 2) },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec3 color;
+          attribute float aPhase;
+          uniform float uTime;
+          uniform float uSize;
+          varying vec3 vColor;
+          varying float vFlicker;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mv;
+            vColor = color;
+            vFlicker = 0.84 + 0.16 * sin(uTime * 1.4 + aPhase * 5.0);
+            gl_PointSize = uSize * (220.0 / max(1.0, -mv.z));
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uOpacity;
+          varying vec3 vColor;
+          varying float vFlicker;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            if (r > 0.5) discard;
+            float glow = exp(-r * r * 14.0);
+            gl_FragColor = vec4(vColor * glow * 1.35 * vFlicker, glow * uOpacity);
+          }
+        `,
+      });
+      return new THREE.Points(geo, mat);
+    }
+
+    const cabinLights = createShoreLights(cabinPositions, cabinColors, cabinPhases, 4.4);
+    const cityWindowLights = createShoreLights(windowPositions, windowColors, windowPhases, 3.6);
+    scene.add(cabinLights);
+    scene.add(cityWindowLights);
+
+    // Floating Fireworks Launch Barges on the Lake
+    const barges = [];
+    const bargeXPositions = [-30, 0, 30];
+    const bargeZPositions = [-46, -54, -46];
+    const bargeHullMat = new THREE.MeshStandardMaterial({
+      color: 0x101826,
+      roughness: 0.72,
+      metalness: 0.35,
+    });
+    const beaconGeo = new THREE.SphereGeometry(0.24, 10, 10);
+
+    for (let i = 0; i < 3; i++) {
+      const barge = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(10.5, 1.1, 4.4), bargeHullMat);
+      hull.position.y = 0.35;
+      barge.add(hull);
+
+      // Mortar racks silhouette
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.8, 2.0), bargeHullMat);
+      rack.position.y = 1.15;
+      barge.add(rack);
+
+      // Blinking safety beacons at bow and stern
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff4030 });
+      const bLeft = new THREE.Mesh(beaconGeo, beaconMat);
+      bLeft.position.set(-4.8, 1.25, 0);
+      const bRight = new THREE.Mesh(beaconGeo, beaconMat);
+      bRight.position.set(4.8, 1.25, 0);
+      barge.add(bLeft, bRight);
+
+      barge.position.set(bargeXPositions[i], 0, bargeZPositions[i]);
+      scene.add(barge);
+      barges.push({
+        group: barge,
+        beaconMat,
+        phase: i * 2.1,
+        baseX: bargeXPositions[i],
+        baseZ: bargeZPositions[i],
+      });
+    }
+
+    // =========================================================================
+    // ANIMATED LAKE WATER WITH REAL-TIME PLANAR REFLECTIONS & WAVES
+    // =========================================================================
+    // Ring buffer of expanding ripple rings (launch concussions, embers hitting the water)
+    // Each entry: (x, z, startTime, strength); strength 0 = inactive.
+    const MAX_RIPPLES = 16;
+    const rippleData = [];
+    for (let i = 0; i < MAX_RIPPLES; i++) rippleData.push(new THREE.Vector4(0, 0, -100, 0));
+
+    function addRipple(x, z, strength) {
+      const now = waterUniforms.uTime.value;
+      let best = 0;
+      let lowest = Infinity;
+      for (let i = 0; i < MAX_RIPPLES; i++) {
+        const r = rippleData[i];
+        const age = now - r.z;
+        const remaining = age > 4.5 ? 0 : r.w * Math.exp(-age * 0.8);
+        if (remaining < lowest) { lowest = remaining; best = i; }
+      }
+      rippleData[best].set(x, z, now, strength);
+    }
+
+    // Barge hull data for foam & bobbing ripples: (x, z, vertical bob velocity, 0)
+    const bargeData = barges.map((b) => new THREE.Vector4(b.baseX, b.baseZ, 0, 0));
+
+    const waterUniforms = {
+      uRipples: { value: rippleData },
+      uBarges: { value: bargeData },
+      uTime: { value: 0 },
+      uModeMix: { value: 0 },
+      uReflectTex: { value: reflectTarget.texture },
+      uCameraPos: { value: camera.position.clone() },
+      uMoonDir: { value: skyUniforms.uMoonDir.value },
+      uSunsetDir: { value: skyUniforms.uSunsetDir.value },
+      uBurstPos: { value: burstLightPositions },
+      uBurstCol: { value: burstLightColors },
+    };
+
+    const waterGeo = new THREE.PlaneGeometry(560, 560, 170, 170);
+    waterGeo.rotateX(-Math.PI / 2);
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: waterUniforms,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying vec4 vClipPos;
+
+        float waveHeight(vec2 p, float t) {
+          float h = 0.0;
+          h += sin(dot(vec2(0.85, 0.52), p) * 0.125 + t * 1.15) * 0.24;
+          h += sin(dot(vec2(-0.62, 0.78), p) * 0.21 + t * 1.55) * 0.14;
+          h += sin(dot(vec2(0.24, -0.97), p) * 0.36 + t * 2.15) * 0.07;
+          return h;
+        }
+
+        void main() {
+          vec3 pos = position;
+          vec4 wpBase = modelMatrix * vec4(pos, 1.0);
+          float distFade = 1.0 - smoothstep(110.0, 240.0, length(wpBase.xz));
+          pos.y += waveHeight(wpBase.xz, uTime) * distFade;
+
+          vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+          vWorldPos = worldPos.xyz;
+          vClipPos = projectionMatrix * viewMatrix * worldPos;
+          gl_Position = vClipPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        #define NUM_LIGHTS 6
+        uniform float uTime;
+        uniform float uModeMix;
+        uniform sampler2D uReflectTex;
+        uniform vec3 uCameraPos;
+        uniform vec3 uMoonDir;
+        uniform vec3 uSunsetDir;
+        uniform vec3 uBurstPos[NUM_LIGHTS];
+        uniform vec3 uBurstCol[NUM_LIGHTS];
+        #define NUM_RIPPLES 16
+        #define NUM_BARGES 3
+        uniform vec4 uRipples[NUM_RIPPLES];   // x, z, startTime, strength
+        uniform vec4 uBarges[NUM_BARGES];     // x, z, bob velocity, unused
+
+        varying vec3 vWorldPos;
+        varying vec4 vClipPos;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash12(i);
+          float b = hash12(i + vec2(1.0, 0.0));
+          float c = hash12(i + vec2(0.0, 1.0));
+          float d = hash12(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        // Large-scale "cat's paw" wind field: slow, drifting patches of ruffled water
+        // separated by glassy calm. Feature size ~40-80 m, carried along by the breeze.
+        float lakeWind(vec2 p, float t) {
+          vec2 breeze = vec2(0.92, 0.38);                 // drift direction
+          vec2 q = p / 55.0 - breeze * t * 0.028;         // ~1.5 m/s drift
+          // Gentle domain warp so patches have organic, streaky edges
+          vec2 warp = vec2(vnoise(q * 0.7 + vec2(3.1, 7.7) + t * 0.01),
+                           vnoise(q * 0.7 + vec2(9.4, 1.3) - t * 0.012));
+          q += (warp - 0.5) * 0.9;
+          float n = vnoise(q) * 0.65 + vnoise(q * 2.1 + vec2(5.2, 2.9) - breeze * t * 0.02) * 0.35;
+          // Windrows: long, narrow streaks aligned with the breeze (Langmuir slicks)
+          vec2 pr = vec2(dot(p, breeze), dot(p, vec2(-breeze.y, breeze.x)));
+          float rows = vnoise(vec2(pr.x / 140.0 - t * 0.012, pr.y / 9.0));
+          n *= mix(0.72, 1.18, rows);
+          // Gusts sweep through: slowly pulse the overall windiness
+          float gust = 0.5 + 0.5 * sin(t * 0.11 + dot(p, breeze) * 0.006);
+          return smoothstep(0.32 + 0.1 * gust, 0.72, n + 0.08 * gust);
+        }
+
+        // Lake surface slope: long swells (matching vertex displacement) plus a spectrum of
+        // sharp-crested wind waves with bent wavefronts, each faded once it is sub-pixel.
+        // wind: 0 = glassy calm patch, 1 = fully ruffled by a gust
+        vec3 calcLakeNormal(vec2 p, float t, float footprint, float wind, out float crest) {
+          vec2 g = vec2(0.0);
+          crest = 0.0;
+          float crestW = 0.0;
+
+          // Primary lake swells (matching vertex displacement)
+          vec2 d1 = vec2(0.85, 0.52);
+          g += d1 * cos(dot(d1, p) * 0.125 + t * 1.15) * (0.24 * 0.125 * 1.5);
+
+          vec2 d2 = vec2(-0.62, 0.78);
+          g += d2 * cos(dot(d2, p) * 0.21 + t * 1.55) * (0.14 * 0.21 * 1.5);
+
+          vec2 d3 = vec2(0.24, -0.97);
+          g += d3 * cos(dot(d3, p) * 0.36 + t * 2.15) * (0.075 * 0.36 * 1.4);
+
+          // Bend the wavefronts with slow noise so crests aren't ruler-straight
+          vec2 warp = vec2(vnoise(p * 0.035 + vec2(t * 0.03, 0.0)),
+                           vnoise(p * 0.035 + vec2(5.2, t * 0.025))) - 0.5;
+          vec2 pw = p + warp * 9.0;
+
+          float windAng = 0.392;                        // atan(0.38, 0.92): matches lakeWind breeze
+          float lambda = 11.0;                          // wavelength (m), shrinking each octave
+          for (int i = 0; i < 12; i++) {
+            float fi = float(i);
+            float ang = windAng + (fract(sin(fi * 12.9898 + 4.1) * 43758.5453) - 0.5) * 2.6;
+            vec2 dir = vec2(cos(ang), sin(ang));
+            float k = 6.2831853 / lambda;
+            float omega = sqrt(9.81 * k);               // deep-water dispersion
+            float ph = dot(dir, pw) * k + t * omega + fi * 1.7;
+
+            // Short chop responds strongly to local wind; longer waves only a little
+            float shortW = 1.0 - smoothstep(1.0, 4.0, lambda);
+            float windGain = mix(mix(0.55, 1.15, wind), mix(0.06, 1.45, wind), shortW);
+            // Fade each wave once it is smaller than a few pixels (anti-aliasing)
+            float aa = 1.0 - smoothstep(lambda * 0.12, lambda * 0.4, footprint);
+
+            // Wave packets: each wave train only exists in drifting patches ~15 wavelengths
+            // across. Without this, overlapping sharp crests form a visible diamond lattice.
+            vec2 rp = vec2(dot(p, dir), dot(p, vec2(-dir.y, dir.x))) * (k * 0.065);
+            float packet = smoothstep(0.25, 0.75, vnoise(rp + vec2(fi * 7.31 - t * 0.05, fi * 3.17)));
+
+            // exp(sin) profile: sharp peaked crests, broad flat troughs (choppier look)
+            float e = exp(sin(ph) - 1.0);
+            float w = windGain * aa * packet;
+            g += dir * (0.085 * cos(ph) * e) * w;
+            crest += e * w * shortW;
+            crestW += 0.45 * aa * shortW;
+            lambda *= 0.76;
+          }
+          crest = crest / max(crestW, 1e-3);
+
+          return normalize(vec3(-g.x, 1.0, -g.y));
+        }
+
+        // Height-field gradient from barges & ripple rings; also returns a foam amount.
+        vec2 interactionGrad(vec2 p, float t, float detailFade, out float foam) {
+          vec2 g = vec2(0.0);
+          foam = 0.0;
+          float aa = mix(0.25, 1.0, detailFade);          // tame sub-pixel rings
+
+          // --- Barges: contact foam hugging the hull + small rings radiating as they bob
+          for (int i = 0; i < NUM_BARGES; i++) {
+            vec2 rel = p - uBarges[i].xy;
+            vec2 q = abs(rel) - vec2(5.25, 2.2);          // hull half-extents
+            float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+            if (sd > 26.0) continue;
+            float bobSpeed = abs(uBarges[i].z);
+
+            // Outward direction of the rounded-rectangle distance field
+            vec2 qo = max(q, 0.0);
+            vec2 dir = (dot(qo, qo) > 1e-6) ? normalize(qo) * sign(rel)
+                     : ((q.x > q.y) ? vec2(sign(rel.x), 0.0) : vec2(0.0, sign(rel.y)));
+
+            float x = max(sd, 0.0);
+            float k = 4.2;                                  // ~1.5 m wavelength
+            float ph = x * k - t * 5.0;
+            float decay = exp(-x * 0.14);
+            float amp = (0.012 + bobSpeed * 0.09) * aa;
+            g += dir * amp * decay * (k * cos(ph) - 0.14 * sin(ph));
+
+            // Broken, churning foam line around the hull
+            float fn = vnoise(p * 1.7 + vec2(t * 0.35, -t * 0.25)) * 0.6
+                     + vnoise(p * 4.3 - vec2(t * 0.6, t * 0.4)) * 0.4;
+            float band = exp(-x * 1.5) + 0.35 * exp(-x * 0.45) * smoothstep(0.55, 0.85, fn);
+            foam += band * smoothstep(0.3, 0.7, fn + 0.15) * (0.45 + bobSpeed * 1.6);
+          }
+
+          // --- Expanding ripple rings
+          for (int i = 0; i < NUM_RIPPLES; i++) {
+            vec4 rp = uRipples[i];
+            float age = t - rp.z;
+            if (rp.w <= 0.0 || age < 0.0 || age > 4.5) continue;
+            vec2 d = p - rp.xy;
+            float r = length(d);
+            float s = clamp(rp.w, 0.0, 1.0);
+            float speed = 1.6 + 1.8 * s;                    // m/s
+            float x = r - age * speed;
+            float width = 0.7 + age * 0.75;                 // packet spreads as it travels
+            if (abs(x) > width * 3.0) continue;
+            float wavelength = mix(0.9, 2.6, s);
+            float k = 6.2831853 / wavelength;
+            float env = exp(-x * x / (width * width));
+            float amp = rp.w * 0.13 * exp(-age * 0.8) * inversesqrt(1.0 + r) * aa;
+            float dhdr = amp * env * (k * cos(k * x) - 2.0 * x / (width * width) * sin(k * x));
+            g += (d / max(r, 0.001)) * dhdr;
+            // Fizz of froth where a hot ember just hit (small strengths only)
+            foam += (1.0 - s) * rp.w * exp(-age * 2.5) * exp(-r * r * 6.0) * 2.0;
+          }
+          return g;
+        }
+
+        void main() {
+          vec3 V = normalize(uCameraPos - vWorldPos);
+          float dist = length(uCameraPos - vWorldPos);
+
+          // World-space size of one pixel on the lake surface. Ripples smaller than a
+          // few pixels can't be resolved (they'd alias into shimmer), so we fade them
+          // out and convert their energy into reflection roughness instead.
+          vec2 fw = fwidth(vWorldPos.xz);
+          float footprint = max(fw.x, fw.y);
+          float detailFade = 1.0 - smoothstep(0.07, 0.55, footprint);
+          float roughness = 1.0 - detailFade;                 // 0 near, 1 where ripples are sub-pixel
+          float wind = lakeWind(vWorldPos.xz, uTime);
+          float crest;
+          vec3 N = calcLakeNormal(vWorldPos.xz, uTime, footprint, wind, crest);
+
+          // Add barge wakes & ripple rings on top of the lake surface slope
+          float foam;
+          vec2 ig = interactionGrad(vWorldPos.xz, uTime, detailFade, foam);
+          N = normalize(N / N.y + vec3(-ig.x, 0.0, -ig.y));
+          foam = clamp(foam, 0.0, 1.0);
+
+          // Planar reflection UV from clip space (mirrored vertically)
+          vec2 ndc = vClipPos.xy / max(0.0001, vClipPos.w);
+          vec2 screenUV = ndc * 0.5 + 0.5;
+          vec2 baseReflectUV = vec2(screenUV.x, 1.0 - screenUV.y);
+
+          // Anisotropic wave distortion: water reflections smear far more vertically
+          // (toward the viewer) than sideways, roughly 1:6.
+          float distortScale = mix(0.06, 0.028, smoothstep(15.0, 185.0, dist));
+          vec2 waveOffset = vec2(N.x * distortScale * 0.45, N.z * distortScale * 2.7);
+          vec2 centerUV = baseReflectUV + waveOffset;
+
+          // Vertical streak blur: bright lights stretch into long columns. Length grows
+          // with the unresolved (sub-pixel) roughness so distant water gets glossier, not sharper.
+          // Calm patches keep tight, mirror-sharp reflections; gusty patches smear long.
+          float streakLen = (0.003 + 0.012 * wind) + 0.055 * roughness * mix(0.3, 1.0, wind);
+          vec3 streak = vec3(0.0);
+          float wSum = 0.0;
+          for (int i = -6; i <= 6; i++) {
+            float s = float(i) / 6.0;
+            float w = exp(-2.2 * s * s);
+            vec2 uv = centerUV + vec2(0.0018 * s * N.x, s * streakLen);
+            streak += texture2D(uReflectTex, clamp(uv, vec2(0.003), vec2(0.997))).rgb * w;
+            wSum += w;
+          }
+          streak /= wSum;
+          vec3 sharp = texture2D(uReflectTex, clamp(centerUV, vec2(0.003), vec2(0.997))).rgb;
+          vec3 reflCol = mix(sharp, streak, (0.55 + 0.45 * roughness) * mix(0.35, 1.0, wind));
+
+          // Break bright streaks into dancing glints: the actual wave crests (from the
+          // wave field itself) catch the light, so glints follow the real wave shapes.
+          float glintMask = smoothstep(0.35, 0.85, crest);
+          float reflLum = dot(reflCol, vec3(0.2126, 0.7152, 0.0722));
+          float brightAmt = smoothstep(0.08, 1.2, reflLum);
+          float breakAmt = mix(0.85, 0.3, roughness)        // far glints are sub-pixel: average out
+                         * mix(0.15, 1.0, wind);            // calm patches: unbroken mirror image
+          reflCol *= mix(1.0, mix(0.35, 1.6, glintMask), brightAmt * breakAmt);
+
+          // Deep lake water body color (linear RGB)
+          vec3 julyWater = vec3(0.0016, 0.0048, 0.016);
+          vec3 nyeWater  = vec3(0.0008, 0.0022, 0.0065);
+          vec3 deepCol   = mix(julyWater, nyeWater, uModeMix);
+
+          // Physically-based Schlick Fresnel for water (F0 ~= 0.02): dark, see-through
+          // foreground, mirror-like toward the horizon.
+          float cosTheta = clamp(dot(N, V), 0.0, 1.0);
+          float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
+
+          vec3 col = mix(deepCol, reflCol, fresnel);
+
+          // Subtle twilight afterglow path (July 4) and delicate silver moonlight shimmer (NYE)
+          vec3 H_sun = normalize(uSunsetDir + V);
+          float sunSpec = pow(max(dot(N, H_sun), 0.0), 54.0) * (1.0 - uModeMix);
+          col += vec3(0.18, 0.062, 0.044) * sunSpec * 0.34;
+
+          vec3 H_moon = normalize(uMoonDir + V);
+          float moonMask = smoothstep(0.3, 1.0, uModeMix);
+          float moonSpec = pow(max(dot(N, H_moon), 0.0), 260.0) * moonMask;
+          float moonGlint = pow(max(dot(N, H_moon), 0.0), 42.0) * moonMask;
+          col += vec3(0.68, 0.78, 0.95) * (moonSpec * 0.3 + moonGlint * 0.018);
+
+          // Dynamic colorful firework light glints dancing across wave crests
+          vec3 foamLight = mix(vec3(0.030, 0.036, 0.055), vec3(0.016, 0.020, 0.034), uModeMix);
+          for (int i = 0; i < NUM_LIGHTS; i++) {
+            vec3 lCol = uBurstCol[i];
+            float lum = lCol.r + lCol.g + lCol.b;
+            if (lum < 0.005) continue;
+
+            vec3 toLight = uBurstPos[i] - vWorldPos;
+            float d = length(toLight);
+            vec3 L = toLight / max(d, 0.001);
+            float atten = 1.0 / (1.0 + 0.00028 * d * d);
+
+            // The bursts themselves are already in the reflection texture; this only adds
+            // a little extra sparkle on crests plus a faint wide glow. Water barely scatters
+            // light diffusely, so these must stay small (up to 6 lights add together).
+            vec3 H = normalize(L + V);
+            float nh = max(dot(N, H), 0.0);
+            float spec = pow(nh, 96.0) * 0.35 * (0.4 + 0.6 * glintMask);
+            float broad = pow(nh, 14.0) * 0.025;
+            float diff = max(dot(N, L), 0.0) * 0.006;
+
+            col += lCol * (spec + broad + diff) * atten;
+            foamLight += lCol * atten * (0.35 + 0.65 * max(L.y, 0.0));
+          }
+
+          // Diffuse white foam / froth, lit by moonlight & firework flashes
+          foamLight = foamLight / (1.0 + 2.0 * dot(foamLight, vec3(0.333)));   // soft cap under many flashes
+          col = mix(col, foamLight * 0.5, foam * 0.6);
+
+          // Horizon distance atmospheric blend matching sky mist
+          float fogFactor = smoothstep(120.0, 260.0, dist);
+          vec3 fogCol = mix(vec3(0.027, 0.025, 0.050), vec3(0.005, 0.010, 0.024), uModeMix);
+          col = mix(col, fogCol, fogFactor * 0.90);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.set(0, 0, -45);
+    scene.add(waterMesh);
+
+    // =========================================================================
+    // LOW-LYING SHOW SMOKE HAZE OVER THE WATER (lit by bursts & mortar flashes)
+    // =========================================================================
+    let smokeHaze = 0.12;   // builds up with each detonation, slowly clears
+    const hazeUniforms = {
+      uTime: { value: 0 },
+      uHaze: { value: smokeHaze },
+      uModeMix: { value: 0 },
+      uCameraPos: { value: camera.position.clone() },
+      uBurstPos: { value: burstLightPositions },
+      uBurstCol: { value: burstLightColors },
+    };
+    const hazeGeo = new THREE.PlaneGeometry(320, 220, 1, 1);
+    hazeGeo.rotateX(-Math.PI / 2);
+    const hazeMat = new THREE.ShaderMaterial({
+      uniforms: hazeUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        #define NUM_LIGHTS 6
+        uniform float uTime;
+        uniform float uHaze;
+        uniform float uModeMix;
+        uniform vec3 uCameraPos;
+        uniform vec3 uBurstPos[NUM_LIGHTS];
+        uniform vec3 uBurstCol[NUM_LIGHTS];
+        varying vec3 vWorldPos;
+
+        float hash12(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+
+        void main() {
+          vec2 p = vWorldPos.xz;
+          // Smoke banks drifting downwind (+x), matching the sky smoke drift
+          vec2 q = p / 30.0 - vec2(uTime * 0.025, uTime * 0.006);
+          float n = vnoise(q) * 0.55 + vnoise(q * 2.2 + 4.7) * 0.3 + vnoise(q * 5.1 - 2.3) * 0.15;
+          float dens = smoothstep(0.38, 0.85, n) * uHaze;
+
+          // Confine to the open lake & fade near the camera so the sheet never reads as a plane
+          dens *= 1.0 - smoothstep(55.0, 120.0, length(p - vec2(0.0, -58.0)));
+          dens *= smoothstep(10.0, 35.0, distance(uCameraPos, vWorldPos));
+
+          vec3 light = mix(vec3(0.010, 0.011, 0.018), vec3(0.006, 0.008, 0.014), uModeMix);
+          for (int i = 0; i < NUM_LIGHTS; i++) {
+            vec3 lCol = uBurstCol[i];
+            if (lCol.r + lCol.g + lCol.b < 0.005) continue;
+            float d = distance(uBurstPos[i], vWorldPos);
+            light += lCol * (1.0 / (1.0 + 0.0005 * d * d));
+          }
+          // Soft-cap the summed light so a full finale doesn't paint a glowing sheet
+          light = light / (1.0 + 0.6 * dot(light, vec3(0.333)));
+          gl_FragColor = vec4(light * dens * 0.10, 1.0);
+        }
+      `,
+    });
+    const hazeMesh = new THREE.Mesh(hazeGeo, hazeMat);
+    hazeMesh.position.set(0, 1.6, -58);
+    hazeMesh.renderOrder = 2;
+    scene.add(hazeMesh);
+
+    // =========================================================================
+    // FIREWORKS PARTICLE, TRAIL, FLASH & SMOKE ENGINE
+    // =========================================================================
+    const MAX_SPARKS = 24000;
+    const TRAIL_POINTS = 10;         // 10 trail vertices => 9 smooth segments per spark
+    const TRAIL_SEGS = TRAIL_POINTS - 1;
+
+    // Dense Structure-of-Arrays for zero-GC 60fps simulation
+    let activeSparks = 0;
+    const spPosX = new Float32Array(MAX_SPARKS);
+    const spPosY = new Float32Array(MAX_SPARKS);
+    const spPosZ = new Float32Array(MAX_SPARKS);
+    const spVelX = new Float32Array(MAX_SPARKS);
+    const spVelY = new Float32Array(MAX_SPARKS);
+    const spVelZ = new Float32Array(MAX_SPARKS);
+    const spColR = new Float32Array(MAX_SPARKS);
+    const spColG = new Float32Array(MAX_SPARKS);
+    const spColB = new Float32Array(MAX_SPARKS);
+    const spCol2R = new Float32Array(MAX_SPARKS);
+    const spCol2G = new Float32Array(MAX_SPARKS);
+    const spCol2B = new Float32Array(MAX_SPARKS);
+    const spAge = new Float32Array(MAX_SPARKS);
+    const spLife = new Float32Array(MAX_SPARKS);
+    const spDrag = new Float32Array(MAX_SPARKS);
+    const spGravity = new Float32Array(MAX_SPARKS);
+    const spSize = new Float32Array(MAX_SPARKS);
+    const spStrobe = new Float32Array(MAX_SPARKS);     // >0 enables strobe/glitter frequency
+    const spBrightness = new Float32Array(MAX_SPARKS);
+    const spTrailFade = new Float32Array(MAX_SPARKS);  // trail opacity multiplier
+    const spFlags = new Uint8Array(MAX_SPARKS);        // bit 1 = crossette split, bit 2 = crackle end
+    const spSizeNorm = new Float32Array(MAX_SPARKS);
+
+    // History ring buffers for each spark's luminous trail
+    const spHistX = new Float32Array(MAX_SPARKS * TRAIL_POINTS);
+    const spHistY = new Float32Array(MAX_SPARKS * TRAIL_POINTS);
+    const spHistZ = new Float32Array(MAX_SPARKS * TRAIL_POINTS);
+
+    // GPU BufferAttributes for Spark Heads (Points)
+    const headPosArr = new Float32Array(MAX_SPARKS * 3);
+    const headColArr = new Float32Array(MAX_SPARKS * 3);
+    const headSizeArr = new Float32Array(MAX_SPARKS);
+
+    const headGeo = new THREE.BufferGeometry();
+    const headPosAttr = new THREE.BufferAttribute(headPosArr, 3);
+    const headColAttr = new THREE.BufferAttribute(headColArr, 3);
+    const headSizeAttr = new THREE.BufferAttribute(headSizeArr, 1);
+    headPosAttr.setUsage(THREE.DynamicDrawUsage);
+    headColAttr.setUsage(THREE.DynamicDrawUsage);
+    headSizeAttr.setUsage(THREE.DynamicDrawUsage);
+    headGeo.setAttribute('position', headPosAttr);
+    headGeo.setAttribute('color', headColAttr);
+    headGeo.setAttribute('aSize', headSizeAttr);
+    headGeo.setDrawRange(0, 0);
+
+    const headMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aSize;
+        attribute vec3 color;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          vColor = color;
+          gl_PointSize = clamp(aSize * uPixelRatio * (340.0 / max(10.0, -mv.z)), 2.8, 56.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        void main() {
+          vec2 p = gl_PointCoord - 0.5;
+          float r = length(p);
+          if (r > 0.5) discard;
+          // Pinpoint incandescent center + richly saturated color halo + subtle diffraction flare
+          float core = exp(-r * r * 42.0);
+          float halo = exp(-r * r * 8.5) * 0.72;
+          float crossFlare = (exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 6.5) +
+                              exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 6.5)) * 0.22;
+          // Preserve vivid chroma in halo while giving core a subtle white-hot spark
+          vec3 col = vColor * (halo + crossFlare + core * 0.85) + vec3(0.45, 0.43, 0.40) * core * min(1.5, length(vColor));
+          gl_FragColor = vec4(col, clamp(core + halo, 0.0, 1.0));
+        }
+      `,
+    });
+    const sparkHeadPoints = new THREE.Points(headGeo, headMat);
+    sparkHeadPoints.frustumCulled = false;
+    scene.add(sparkHeadPoints);
+
+    // GPU BufferAttributes for Luminous Spark Trails (LineSegments)
+    const trailPosArr = new Float32Array(MAX_SPARKS * TRAIL_SEGS * 2 * 3);
+    const trailColArr = new Float32Array(MAX_SPARKS * TRAIL_SEGS * 2 * 3);
+
+    const trailGeo = new THREE.BufferGeometry();
+    const trailPosAttr = new THREE.BufferAttribute(trailPosArr, 3);
+    const trailColAttr = new THREE.BufferAttribute(trailColArr, 3);
+    trailPosAttr.setUsage(THREE.DynamicDrawUsage);
+    trailColAttr.setUsage(THREE.DynamicDrawUsage);
+    trailGeo.setAttribute('position', trailPosAttr);
+    trailGeo.setAttribute('color', trailColAttr);
+    trailGeo.setDrawRange(0, 0);
+
+    const trailMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sparkTrailLines = new THREE.LineSegments(trailGeo, trailMat);
+    sparkTrailLines.frustumCulled = false;
+    scene.add(sparkTrailLines);
+
+    function spawnSpark({
+      x, y, z, vx, vy, vz,
+      c1, c2,
+      life = 1.6,
+      drag = 1.6,
+      gravity = 7.5,
+      size = 2.6,
+      strobe = 0,
+      brightness = 2.2,
+      trailFade = 0.85,
+      flags = 0,
+      sizeNorm = 0.5,
+    }) {
+      if (activeSparks >= MAX_SPARKS) return;
+      const i = activeSparks++;
+      spPosX[i] = x;
+      spPosY[i] = y;
+      spPosZ[i] = z;
+      spVelX[i] = vx;
+      spVelY[i] = vy;
+      spVelZ[i] = vz;
+      spColR[i] = c1.r;
+      spColG[i] = c1.g;
+      spColB[i] = c1.b;
+      spCol2R[i] = c2 ? c2.r : c1.r;
+      spCol2G[i] = c2 ? c2.g : c1.g;
+      spCol2B[i] = c2 ? c2.b : c1.b;
+      spAge[i] = 0;
+      spLife[i] = life;
+      spDrag[i] = drag;
+      spGravity[i] = gravity;
+      spSize[i] = size;
+      spStrobe[i] = strobe;
+      spBrightness[i] = brightness;
+      spTrailFade[i] = trailFade;
+      spFlags[i] = flags;
+      spSizeNorm[i] = sizeNorm;
+
+      const base = i * TRAIL_POINTS;
+      for (let h = 0; h < TRAIL_POINTS; h++) {
+        spHistX[base + h] = x;
+        spHistY[base + h] = y;
+        spHistZ[base + h] = z;
+      }
+    }
+
+    function removeSpark(i) {
+      const last = --activeSparks;
+      if (i === last) return;
+      spPosX[i] = spPosX[last];
+      spPosY[i] = spPosY[last];
+      spPosZ[i] = spPosZ[last];
+      spVelX[i] = spVelX[last];
+      spVelY[i] = spVelY[last];
+      spVelZ[i] = spVelZ[last];
+      spColR[i] = spColR[last];
+      spColG[i] = spColG[last];
+      spColB[i] = spColB[last];
+      spCol2R[i] = spCol2R[last];
+      spCol2G[i] = spCol2G[last];
+      spCol2B[i] = spCol2B[last];
+      spAge[i] = spAge[last];
+      spLife[i] = spLife[last];
+      spDrag[i] = spDrag[last];
+      spGravity[i] = spGravity[last];
+      spSize[i] = spSize[last];
+      spStrobe[i] = spStrobe[last];
+      spBrightness[i] = spBrightness[last];
+      spTrailFade[i] = spTrailFade[last];
+      spFlags[i] = spFlags[last];
+      spSizeNorm[i] = spSizeNorm[last];
+
+      const dst = i * TRAIL_POINTS;
+      const src = last * TRAIL_POINTS;
+      for (let h = 0; h < TRAIL_POINTS; h++) {
+        spHistX[dst + h] = spHistX[src + h];
+        spHistY[dst + h] = spHistY[src + h];
+        spHistZ[dst + h] = spHistZ[src + h];
+      }
+    }
+
+    // Burst Flash & Soft Volumetric Smoke Sprites
+    function createRadialGlowTexture(softness = 1.0) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      if (softness > 1.2) {
+        // Smoke puff texture (fades fully to 0 well before quad edge)
+        grad.addColorStop(0, 'rgba(210, 222, 240, 0.28)');
+        grad.addColorStop(0.4, 'rgba(160, 178, 205, 0.11)');
+        grad.addColorStop(0.78, 'rgba(120, 140, 170, 0.0)');
+        grad.addColorStop(1, 'rgba(120, 140, 170, 0.0)');
+      } else {
+        // Explosive flash glow texture (circular falloff well inside quad bounds)
+        grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+        grad.addColorStop(0.18, 'rgba(255, 246, 225, 0.65)');
+        grad.addColorStop(0.45, 'rgba(255, 210, 170, 0.14)');
+        grad.addColorStop(0.76, 'rgba(255, 180, 120, 0.0)');
+        grad.addColorStop(1, 'rgba(255, 180, 120, 0.0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const flashTex = createRadialGlowTexture(1.0);
+    const smokeTex = createRadialGlowTexture(2.0);
+    const flashes = [];
+    const smokes = [];
+
+    function spawnFlash(pos, color, scale = 18, duration = 0.24) {
+      const mat = new THREE.SpriteMaterial({
+        map: flashTex,
+        color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.55),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 1.0,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(pos);
+      sprite.scale.set(scale * 0.4, scale * 0.4, 1);
+      scene.add(sprite);
+      flashes.push({ sprite, mat, age: 0, duration, maxScale: scale });
+    }
+
+    function spawnSmoke(pos, color, scale = 16) {
+      const mat = new THREE.SpriteMaterial({
+        map: smokeTex,
+        color: color.clone().multiplyScalar(0.55).add(new THREE.Color(0.14, 0.16, 0.22)),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.22,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(pos);
+      sprite.scale.set(scale * 0.6, scale * 0.6, 1);
+      scene.add(sprite);
+      smokes.push({
+        sprite,
+        mat,
+        age: 0,
+        duration: 3.6 + Math.random() * 1.4,
+        baseScale: scale,
+        vel: new THREE.Vector3(0.8 + Math.random() * 0.6, 0.7 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4),
+      });
+    }
+
+    // =========================================================================
+    // ROCKETS & SHELL DETONATION CHOREOGRAPHY
+    // =========================================================================
+    const rockets = [];
+
+    function pickPalette() {
+      const list = PALETTES[state.mode];
+      const hexList = list[Math.floor(Math.random() * list.length)];
+      return hexList.map((h) => new THREE.Color(h));
+    }
+
+    function pickShellSizeInches() {
+      const lo = Math.min(state.minSize, state.maxSize);
+      const hi = Math.max(state.minSize, state.maxSize);
+      return lo + Math.random() * (hi - lo);
+    }
+
+    function launchFirework({
+      targetPos = null,
+      shellInches = null,
+      shellType = null,
+      delay = 0,
+    } = {}) {
+      if (delay > 0) {
+        setTimeout(() => launchFirework({ targetPos, shellInches, shellType, delay: 0 }), delay * 1000);
+        return;
+      }
+
+      const inches = shellInches !== null ? shellInches : pickShellSizeInches();
+      // Normalize 3"..16" => 0..1
+      const sizeNorm = Math.max(0, Math.min(1, (inches - 3) / 13));
+      const scale = 0.48 + sizeNorm * 1.38; // physical burst scale
+
+      // Pick launch origin on one of the 3 lake barges (or close to target X)
+      let barge = barges[Math.floor(Math.random() * barges.length)];
+      if (targetPos) {
+        let bestDist = Infinity;
+        for (const b of barges) {
+          const d = Math.abs(b.baseX - targetPos.x);
+          if (d < bestDist) {
+            bestDist = d;
+            barge = b;
+          }
+        }
+      }
+
+      const startX = barge.baseX + (Math.random() - 0.5) * 6.0;
+      const startY = 1.6;
+      const startZ = barge.baseZ + (Math.random() - 0.5) * 2.5;
+
+      // Target explosion point in sky over the lake
+      let tx, ty, tz;
+      if (targetPos) {
+        tx = THREE.MathUtils.clamp(targetPos.x, -72, 72);
+        ty = THREE.MathUtils.clamp(targetPos.y, 18, 68);
+        tz = THREE.MathUtils.clamp(targetPos.z, -95, -24);
+      } else {
+        tx = startX + (Math.random() - 0.5) * 38;
+        tx = THREE.MathUtils.clamp(tx, -62, 62);
+        // Bigger shells rise higher, clearly framing above the distant hills/skyline
+        ty = 27 + sizeNorm * 27 + (Math.random() - 0.5) * 9;
+        tz = startZ + (Math.random() - 0.5) * 26;
+        tz = THREE.MathUtils.clamp(tz, -82, -28);
+      }
+
+      const flightTime = 0.92 + sizeNorm * 0.45 + Math.random() * 0.25;
+      const gravity = 14.5;
+
+      // Exact ballistic initial velocity to hit (tx, ty, tz) at flightTime
+      const vx = (tx - startX) / flightTime;
+      const vz = (tz - startZ) / flightTime;
+      const vy = (ty - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+      const palette = pickPalette();
+      const type = shellType || SHELL_TYPES[Math.floor(Math.random() * SHELL_TYPES.length)];
+
+      rockets.push({
+        pos: new THREE.Vector3(startX, startY, startZ),
+        vel: new THREE.Vector3(vx, vy, vz),
+        gravity,
+        age: 0,
+        flightTime,
+        sizeNorm,
+        scale,
+        inches,
+        type,
+        palette,
+        trailTimer: 0,
+      });
+
+      // Mortar flash on the barge
+      spawnFlash(new THREE.Vector3(startX, 1.9, startZ), new THREE.Color(1.0, 0.78, 0.42), 5.5 + sizeNorm * 3.0, 0.14);
+      assignBurstLight(new THREE.Vector3(startX, 2.5, startZ), new THREE.Color(1.0, 0.72, 0.35), 22 + sizeNorm * 16, 0.25);
+
+      // Mortar concussion ripples out from the barge, plus a low puff of mist/smoke
+      addRipple(startX, startZ, 0.7 + sizeNorm * 0.3);
+      spawnSmoke(new THREE.Vector3(startX, 1.4, startZ), new THREE.Color(0.35, 0.3, 0.26), 4 + sizeNorm * 3);
+
+      const pan = computeStereoPan(startX, startZ);
+      audio.playLaunch(pan, sizeNorm);
+    }
+
+    function computeStereoPan(x, z) {
+      const toObj = new THREE.Vector3(x - camera.position.x, 0, z - camera.position.z).normalize();
+      const camRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      return THREE.MathUtils.clamp(toObj.dot(camRight) * 1.15, -0.92, 0.92);
+    }
+
+    function detonateRocket(r) {
+      const pos = r.pos;
+      const { scale, sizeNorm, type, palette } = r;
+      const c1 = palette[0];
+      const c2 = palette[1] || palette[0];
+      const c3 = palette[2] || c1;
+      const gold = new THREE.Color(0xffd27a);
+      const white = new THREE.Color(0xffffff);
+
+      // Flash, dynamic lake/shore point light & smoke puff
+      const flashScale = 15 + scale * 16;
+      spawnFlash(pos, c1, flashScale, 0.22 + sizeNorm * 0.12);
+      assignBurstLight(pos, c1, 85 + sizeNorm * 160, 0.75 + sizeNorm * 0.55);
+      spawnSmoke(pos, c1, 14 + scale * 12);
+      smokeHaze = Math.min(0.7, smokeHaze + 0.02 + sizeNorm * 0.03);
+
+      // Audio Report scaled by shell size & distance across the lake
+      const dist = pos.distanceTo(camera.position);
+      const pan = computeStereoPan(pos.x, pos.z);
+      audio.playReport({ pan, sizeNorm, distance: dist, type, isSecondary: false });
+
+      // Generate pyrotechnic geometry based on shell type
+      const baseSpeed = 16.5 * scale;
+      const countMult = 0.85 + sizeNorm * 1.35;
+
+      if (type === 'chrysanthemum') {
+        const count = Math.floor(150 * countMult);
+        for (let i = 0; i < count; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.86 + Math.random() * 0.26);
+          const colA = i % 3 === 0 ? c2 : c1;
+          const colB = i % 4 === 0 ? c3 : gold;
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: colA, c2: colB,
+            life: 1.55 + Math.random() * 0.75 + sizeNorm * 0.45,
+            drag: 1.55,
+            gravity: 6.2,
+            size: 2.3 + sizeNorm * 1.2,
+            brightness: 2.5,
+            trailFade: 0.95,
+            sizeNorm,
+          });
+        }
+        // Bright inner pistil core
+        const coreCount = Math.floor(42 * countMult);
+        for (let i = 0; i < coreCount; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.38 + Math.random() * 0.16);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: white, c2: c2,
+            life: 0.95 + Math.random() * 0.45,
+            drag: 1.8,
+            gravity: 5.5,
+            size: 2.0 + sizeNorm * 0.8,
+            brightness: 2.8,
+            trailFade: 0.7,
+            sizeNorm,
+          });
+        }
+      } else if (type === 'peony') {
+        const count = Math.floor(165 * countMult);
+        for (let i = 0; i < count; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.88 + Math.random() * 0.2);
+          const col = palette[i % palette.length];
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: col, c2: col,
+            life: 1.35 + Math.random() * 0.65 + sizeNorm * 0.35,
+            drag: 1.85,
+            gravity: 5.6,
+            size: 2.9 + sizeNorm * 1.3,
+            brightness: 2.9,
+            trailFade: 0.55,
+            sizeNorm,
+          });
+        }
+      } else if (type === 'willow') {
+        // Long weeping golden/silver brocade crown
+        const count = Math.floor(135 * countMult);
+        const willowCol = state.mode === 'nye'
+          ? (Math.random() < 0.65 ? new THREE.Color(0xffd268) : new THREE.Color(0xdcebff))
+          : new THREE.Color(0xffca62);
+        const tipCol = new THREE.Color(0xff7d2b);
+        for (let i = 0; i < count; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.58 + Math.random() * 0.38);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd + 2.0, vz: dir.z * spd,
+            c1: willowCol, c2: tipCol,
+            life: 2.6 + Math.random() * 1.15 + sizeNorm * 0.6,
+            drag: 1.35,
+            gravity: 8.6,
+            size: 2.1 + sizeNorm * 0.9,
+            strobe: 10 + Math.random() * 8,
+            brightness: 2.35,
+            trailFade: 1.0,
+            sizeNorm,
+          });
+        }
+      } else if (type === 'ring' || type === 'doubleRing') {
+        // Tilted 3D equatorial ring (plus inner ring or Saturn core)
+        const tiltQ = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler((Math.random() - 0.5) * 1.2, Math.random() * Math.PI, (Math.random() - 0.5) * 1.2)
+        );
+        const ringCount = Math.floor(88 * countMult);
+        for (let i = 0; i < ringCount; i++) {
+          const a = (i / ringCount) * Math.PI * 2;
+          const v = new THREE.Vector3(Math.cos(a), (Math.random() - 0.5) * 0.06, Math.sin(a)).applyQuaternion(tiltQ);
+          const spd = baseSpeed * (0.94 + Math.random() * 0.08);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: v.x * spd, vy: v.y * spd, vz: v.z * spd,
+            c1: c1, c2: c2,
+            life: 1.55 + Math.random() * 0.45 + sizeNorm * 0.35,
+            drag: 1.65,
+            gravity: 5.5,
+            size: 2.8 + sizeNorm * 1.1,
+            brightness: 2.9,
+            trailFade: 0.85,
+            sizeNorm,
+          });
+        }
+        // Inner ring or contrasting sphere
+        const innerCount = Math.floor(55 * countMult);
+        const tiltQ2 = type === 'doubleRing'
+          ? new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 1.5, Math.random() * Math.PI, Math.random() * 1.5))
+          : null;
+        for (let i = 0; i < innerCount; i++) {
+          let v;
+          if (tiltQ2) {
+            const a = (i / innerCount) * Math.PI * 2;
+            v = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).applyQuaternion(tiltQ2);
+          } else {
+            v = randomSphereDir();
+          }
+          const spd = baseSpeed * (tiltQ2 ? 0.65 : 0.46) * (0.92 + Math.random() * 0.14);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: v.x * spd, vy: v.y * spd, vz: v.z * spd,
+            c1: c2, c2: c3,
+            life: 1.35 + Math.random() * 0.45,
+            drag: 1.7,
+            gravity: 5.5,
+            size: 2.4 + sizeNorm * 0.9,
+            brightness: 2.7,
+            trailFade: 0.8,
+            sizeNorm,
+          });
+        }
+      } else if (type === 'palm') {
+        // Thick glowing arching palm fronds
+        const fronds = Math.floor(8 + sizeNorm * 6);
+        for (let f = 0; f < fronds; f++) {
+          const dir = randomSphereDir();
+          dir.y = Math.abs(dir.y) * 0.72 + 0.15;
+          dir.normalize();
+          const cluster = Math.floor(10 + sizeNorm * 6);
+          for (let j = 0; j < cluster; j++) {
+            const spread = 0.085;
+            const d = dir.clone().add(new THREE.Vector3(
+              (Math.random() - 0.5) * spread,
+              (Math.random() - 0.5) * spread,
+              (Math.random() - 0.5) * spread
+            )).normalize();
+            const spd = baseSpeed * (0.65 + (j / cluster) * 0.45);
+            spawnSpark({
+              x: pos.x, y: pos.y, z: pos.z,
+              vx: d.x * spd, vy: d.y * spd, vz: d.z * spd,
+              c1: j === cluster - 1 ? white : gold,
+              c2: c1,
+              life: 1.9 + Math.random() * 0.65 + sizeNorm * 0.4,
+              drag: 1.25,
+              gravity: 9.2,
+              size: 3.1 + sizeNorm * 1.1,
+              brightness: 2.7,
+              trailFade: 1.0,
+              sizeNorm,
+            });
+          }
+        }
+      } else if (type === 'crossette') {
+        // Heavy stars that split mid-air into 4 crackling secondary sub-bursts!
+        const stars = Math.floor(14 + sizeNorm * 12);
+        for (let i = 0; i < stars; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.78 + Math.random() * 0.22);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: c1, c2: c2,
+            life: 0.62 + Math.random() * 0.22,
+            drag: 1.2,
+            gravity: 6.0,
+            size: 3.8 + sizeNorm * 1.1,
+            brightness: 3.1,
+            trailFade: 0.95,
+            flags: 1, // split into crossette sub-burst!
+            sizeNorm,
+          });
+        }
+      } else if (type === 'strobe') {
+        // Glittering twinkling strobe stars
+        const count = Math.floor(155 * countMult);
+        for (let i = 0; i < count; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.55 + Math.random() * 0.55);
+          const col = i % 2 === 0 ? c1 : white;
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: col, c2: c2,
+            life: 2.1 + Math.random() * 1.0 + sizeNorm * 0.4,
+            drag: 1.85,
+            gravity: 4.8,
+            size: 2.7 + sizeNorm * 1.1,
+            strobe: 16 + Math.random() * 14,
+            brightness: 3.1,
+            trailFade: 0.45,
+            sizeNorm,
+          });
+        }
+      } else {
+        // Crackle Chrysanthemum (dragon-egg crackling tip bursts!)
+        const count = Math.floor(125 * countMult);
+        for (let i = 0; i < count; i++) {
+          const dir = randomSphereDir();
+          const spd = baseSpeed * (0.78 + Math.random() * 0.3);
+          spawnSpark({
+            x: pos.x, y: pos.y, z: pos.z,
+            vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+            c1: c1, c2: gold,
+            life: 1.05 + Math.random() * 0.45 + sizeNorm * 0.25,
+            drag: 1.5,
+            gravity: 6.4,
+            size: 2.5 + sizeNorm * 1.0,
+            brightness: 2.5,
+            trailFade: 0.9,
+            flags: Math.random() < 0.45 ? 2 : 0, // crackle end pop
+            sizeNorm,
+          });
+        }
+      }
+    }
+
+    function randomSphereDir() {
+      const u = Math.random();
+      const v = Math.random();
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(2 * v - 1);
+      return new THREE.Vector3(
+        Math.sin(phi) * Math.cos(theta),
+        Math.cos(phi),
+        Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    // Trigger a synchronized barrage of ~20 sky-rockets with long streaming comet tails
+    function launchRocketBarrage(count = 20) {
+      const n = Math.max(10, Math.min(28, Math.round(count)));
+      const palette = pickPalette();
+      const tailStyle = Math.random(); // gold, silver-white, or mode-colored ember tails
+
+      // Coordinated whoosh & whistle curtain across stereo panorama
+      const audioVoices = 8;
+      for (let a = 0; a < audioVoices; a++) {
+        const pan = -0.78 + (a / (audioVoices - 1)) * 1.56;
+        audio.playRocketWhoosh(pan, a * 0.032 + Math.random() * 0.05, 0.88 + Math.random() * 0.28);
+      }
+
+      // Launch all rockets nearly simultaneously in a sweeping fan across all 3 barges
+      for (let i = 0; i < n; i++) {
+        const delay = (i / n) * 0.26 + Math.random() * 0.08;
+        const barge = barges[i % barges.length];
+        const frac = i / Math.max(1, n - 1);
+
+        setTimeout(() => {
+          const startX = barge.baseX + (Math.random() - 0.5) * 8.2;
+          const startY = 1.6;
+          const startZ = barge.baseZ + (Math.random() - 0.5) * 3.0;
+
+          // Fan out gracefully across the sky over the lake
+          const tx = -56 + frac * 112 + (Math.random() - 0.5) * 10;
+          const ty = 34 + Math.sin(frac * Math.PI) * 20 + (Math.random() - 0.5) * 10;
+          const tz = startZ + (Math.random() - 0.5) * 20;
+
+          const flightTime = 1.15 + Math.random() * 0.48;
+          const gravity = 11.5;
+          const vx = (tx - startX) / flightTime;
+          const vz = (tz - startZ) / flightTime;
+          const vy = (ty - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+          // Pick luminous tail color pair
+          let tailC1, tailC2;
+          if (tailStyle < 0.45) {
+            tailC1 = new THREE.Color(1.0, 0.94, 0.72);
+            tailC2 = new THREE.Color(1.0, 0.52, 0.14);
+          } else if (tailStyle < 0.78) {
+            tailC1 = new THREE.Color(0.96, 0.98, 1.0);
+            tailC2 = new THREE.Color(0.55, 0.78, 1.0);
+          } else {
+            const pc = palette[i % palette.length];
+            tailC1 = pc.clone().lerp(new THREE.Color(1, 1, 1), 0.35);
+            tailC2 = pc.clone();
+          }
+
+          rockets.push({
+            pos: new THREE.Vector3(startX, startY, startZ),
+            vel: new THREE.Vector3(vx, vy, vz),
+            gravity,
+            age: 0,
+            flightTime,
+            sizeNorm: 0.25 + Math.random() * 0.2,
+            scale: 0.52,
+            inches: 3,
+            type: 'barrageRocket',
+            palette: [palette[i % palette.length], palette[(i + 1) % palette.length]],
+            trailTimer: 0,
+            isBarrage: true,
+            tailC1,
+            tailC2,
+            wobbleFreq: 7.5 + Math.random() * 5.0,
+            wobbleAmp: 2.2 + Math.random() * 2.4,
+            wobblePhase: Math.random() * Math.PI * 2,
+          });
+
+          // Bright launch ignition flash along the barge deck
+          if (i % 2 === 0) {
+            spawnFlash(new THREE.Vector3(startX, 1.9, startZ), tailC1, 5.2, 0.13);
+          }
+          if (i % 6 === 0) {
+            assignBurstLight(new THREE.Vector3(startX, 2.8, startZ), tailC1, 34, 0.35);
+          }
+        }, delay * 1000);
+      }
+    }
+
+    function detonateBarrageRocket(r) {
+      const pos = r.pos;
+      const c1 = r.palette[0];
+      const c2 = r.palette[1] || new THREE.Color(1, 0.95, 0.8);
+      const white = new THREE.Color(1, 1, 1);
+
+      // Crisp titanium salute flash + occasional dynamic light
+      spawnFlash(pos, c1, 12 + Math.random() * 5, 0.17);
+      if (Math.random() < 0.45) {
+        assignBurstLight(pos, c1, 68, 0.45);
+      }
+
+      // Staccato salvo of crisp sky-rocket reports & crackles
+      if (Math.random() < 0.72) {
+        const dist = pos.distanceTo(camera.position);
+        const pan = computeStereoPan(pos.x, pos.z);
+        audio.playReport({
+          pan,
+          sizeNorm: 0.24 + Math.random() * 0.22,
+          distance: dist,
+          type: Math.random() < 0.45 ? 'crackle' : 'peony',
+          isSecondary: Math.random() < 0.55,
+        });
+      }
+
+      // Compact dazzling starburst / crackle crown at the rocket apex
+      const count = 34 + Math.floor(Math.random() * 20);
+      const spdBase = 7.5 + Math.random() * 4.5;
+      const isCrackle = Math.random() < 0.5;
+      for (let i = 0; i < count; i++) {
+        const dir = randomSphereDir();
+        const spd = spdBase * (0.65 + Math.random() * 0.5);
+        spawnSpark({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: dir.x * spd + r.vel.x * 0.18,
+          vy: dir.y * spd + r.vel.y * 0.15,
+          vz: dir.z * spd + r.vel.z * 0.18,
+          c1: i % 3 === 0 ? white : c1,
+          c2: c2,
+          life: 0.75 + Math.random() * 0.55,
+          drag: 1.8,
+          gravity: 6.2,
+          size: 2.2 + Math.random() * 0.9,
+          strobe: isCrackle ? (18 + Math.random() * 14) : 0,
+          brightness: 2.9,
+          trailFade: 0.7,
+          flags: isCrackle && Math.random() < 0.25 ? 2 : 0,
+          sizeNorm: 0.35,
+        });
+      }
+    }
+
+    // Trigger a volley of N bursts (the user's configured Number of Bursts)
+    function fireVolley(count = state.burstCount, spreadSec = null) {
+      const n = Math.max(1, Math.min(20, Math.round(count)));
+      const totalSpread = spreadSec !== null ? spreadSec : Math.min(2.4, 0.28 + n * 0.11);
+      for (let i = 0; i < n; i++) {
+        const delay = n === 1 ? 0 : (i / (n - 1)) * totalSpread * (0.75 + Math.random() * 0.35);
+        launchFirework({ delay });
+      }
+    }
+
+    function triggerGrandFinale() {
+      // Opening 20-rocket barrage fanfare followed by escalating big aerial shell waves!
+      const wave1 = Math.max(4, Math.min(10, state.burstCount));
+      const wave2 = Math.max(6, Math.min(14, Math.round(state.burstCount * 1.3)));
+      const wave3 = Math.max(8, Math.min(18, Math.round(state.burstCount * 1.6)));
+
+      launchRocketBarrage(20);
+      setTimeout(() => fireVolley(wave1, 1.3), 1100);
+      setTimeout(() => fireVolley(wave2, 1.3), 2600);
+      setTimeout(() => {
+        for (let i = 0; i < wave3; i++) {
+          const x = -54 + (i / Math.max(1, wave3 - 1)) * 108 + (Math.random() - 0.5) * 8;
+          const y = 30 + Math.random() * 26;
+          const z = -42 - Math.random() * 34;
+          const bigSize = Math.max(state.minSize, state.maxSize - Math.random() * 2.5);
+          launchFirework({
+            targetPos: new THREE.Vector3(x, y, z),
+            shellInches: bigSize,
+            shellType: i % 3 === 0 ? 'willow' : (i % 3 === 1 ? 'chrysanthemum' : 'crackle'),
+            delay: Math.random() * 0.55,
+          });
+        }
+      }, 4200);
+    }
+
+    // =========================================================================
+    // INTERACTIVE CLICK-TO-LAUNCH IN THE SKY
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointerDownPos = new THREE.Vector2();
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      unlockAudio();
+      pointerDownPos.set(e.clientX, e.clientY);
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      // Distinguish click from camera orbit drag
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) > 6) return;
+
+      const ndc = new THREE.Vector2(
+        (e.clientX / window.innerWidth) * 2 - 1,
+        -(e.clientY / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+
+      // Intersect with a vertical firework target plane over the lake (z = -52)
+      const planeZ = -48 - Math.random() * 14;
+      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -planeZ);
+      const hit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, hit)) {
+        if (hit.y < 16) hit.y = 22 + Math.random() * 14;
+        launchFirework({ targetPos: hit });
+      }
+    });
+
+    // =========================================================================
+    // UI BINDINGS & MODE SWITCHING
+    // =========================================================================
+    const modeButtons = document.querySelectorAll('.mode-btn');
+    const modeCaption = document.getElementById('mode-caption');
+    const statsCaption = document.getElementById('stats-caption');
+    const burstCountSlider = document.getElementById('burst-count-slider');
+    const burstCountVal = document.getElementById('burst-count-val');
+    const minSizeSlider = document.getElementById('min-size-slider');
+    const maxSizeSlider = document.getElementById('max-size-slider');
+    const minSizeVal = document.getElementById('min-size-val');
+    const maxSizeVal = document.getElementById('max-size-val');
+    const sizeRangeVal = document.getElementById('size-range-val');
+    const sizeRangeFill = document.getElementById('size-range-fill');
+    const volumeSlider = document.getElementById('volume-slider');
+    const volumeVal = document.getElementById('volume-val');
+    const autoShowToggle = document.getElementById('auto-show-toggle');
+    const soundToggle = document.getElementById('sound-toggle');
+    const reportBarSpans = document.querySelectorAll('#report-bars span');
+
+    function setMode(mode) {
+      state.mode = mode;
+      state.targetModeMix = mode === 'nye' ? 1.0 : 0.0;
+      document.body.classList.toggle('mode-nye', mode === 'nye');
+      document.body.classList.toggle('mode-july4', mode === 'july4');
+      modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
+      modeCaption.textContent = mode === 'nye' ? "New Year's Eve · Midnight" : 'July 4th · Blue Hour';
+    }
+
+    function updateSizeRangeUI() {
+      const min = state.minSize;
+      const max = state.maxSize;
+      minSizeVal.textContent = `${min}"`;
+      maxSizeVal.textContent = `${max}"`;
+      sizeRangeVal.textContent = min === max ? `${min}"` : `${min}" – ${max}"`;
+      const leftPct = ((min - 3) / 13) * 100;
+      const widthPct = Math.max(4, ((max - min) / 13) * 100);
+      sizeRangeFill.style.left = `${leftPct}%`;
+      sizeRangeFill.style.width = `${widthPct}%`;
+    }
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unlockAudio();
+        setMode(btn.dataset.mode);
+        // Launch a quick celebratory burst in the new mode's palette
+        fireVolley(Math.min(3, state.burstCount), 0.6);
+      });
+    });
+
+    burstCountSlider.addEventListener('input', () => {
+      state.burstCount = parseInt(burstCountSlider.value, 10);
+      burstCountVal.textContent = state.burstCount === 1 ? '1 burst' : `${state.burstCount} bursts`;
+    });
+
+    minSizeSlider.addEventListener('input', () => {
+      const v = parseInt(minSizeSlider.value, 10);
+      state.minSize = v;
+      if (state.maxSize < v) {
+        state.maxSize = v;
+        maxSizeSlider.value = String(v);
+      }
+      updateSizeRangeUI();
+    });
+
+    maxSizeSlider.addEventListener('input', () => {
+      const v = parseInt(maxSizeSlider.value, 10);
+      state.maxSize = v;
+      if (state.minSize > v) {
+        state.minSize = v;
+        minSizeSlider.value = String(v);
+      }
+      updateSizeRangeUI();
+    });
+
+    volumeSlider.addEventListener('input', () => {
+      unlockAudio();
+      const pct = parseInt(volumeSlider.value, 10);
+      state.volume = pct / 100;
+      volumeVal.textContent = `${pct}%`;
+      audio.setVolume(state.volume);
+    });
+
+    document.getElementById('auto-show-row').addEventListener('click', () => {
+      unlockAudio();
+      state.autoShow = !state.autoShow;
+      autoShowToggle.classList.toggle('on', state.autoShow);
+    });
+
+    document.getElementById('sound-row').addEventListener('click', () => {
+      unlockAudio();
+      state.soundEnabled = !state.soundEnabled;
+      soundToggle.classList.toggle('on', state.soundEnabled);
+      audio.setEnabled(state.soundEnabled);
+    });
+
+    document.getElementById('fire-volley-btn').addEventListener('click', () => {
+      unlockAudio();
+      fireVolley(state.burstCount);
+    });
+
+    document.getElementById('finale-btn').addEventListener('click', () => {
+      unlockAudio();
+      triggerGrandFinale();
+    });
+
+    document.getElementById('barrage-btn').addEventListener('click', () => {
+      unlockAudio();
+      launchRocketBarrage(20);
+    });
+
+    document.getElementById('audio-banner').addEventListener('click', () => {
+      unlockAudio();
+      fireVolley(Math.min(3, state.burstCount), 0.55);
+    });
+
+    // Collapsible control panel
+    const controlPanel = document.getElementById('control-panel');
+    const togglePanelBtn = document.getElementById('toggle-panel-btn');
+    const togglePanelIcon = document.getElementById('toggle-panel-icon');
+    const togglePanelLabel = document.getElementById('toggle-panel-label');
+    let panelOpen = true;
+
+    togglePanelBtn.addEventListener('click', () => {
+      panelOpen = !panelOpen;
+      controlPanel.classList.toggle('collapsed', !panelOpen);
+      togglePanelIcon.textContent = panelOpen ? '✕' : '☰';
+      togglePanelLabel.textContent = panelOpen ? 'Controls' : 'Show Controls';
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        unlockAudio();
+        fireVolley(state.burstCount);
+      } else if (e.key === 'b' || e.key === 'B') {
+        unlockAudio();
+        launchRocketBarrage(20);
+      } else if (e.key === 'h' || e.key === 'H') {
+        togglePanelBtn.click();
+      } else if (e.key === 'm' || e.key === 'M') {
+        document.getElementById('sound-row').click();
+      }
+    });
+
+    updateSizeRangeUI();
+
+    // =========================================================================
+    // SIMULATION & ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    let elapsed = 0;
+    let emberSplashCooldown = 0;
+    let autoTimer = 0.65; // Launch opening salvo quickly on page load
+    let autoCycle = 0;
+    let trailSampleAcc = 0;
+    let statsAcc = 0;
+
+    function updateSimulation(dt) {
+      elapsed += dt;
+
+      // Smoothly transition visual environment between July 4 Blue Hour & NYE Midnight
+      const mixDiff = state.targetModeMix - state.modeMix;
+      if (Math.abs(mixDiff) > 0.0005) {
+        state.modeMix += mixDiff * Math.min(1, dt * 3.2);
+      } else {
+        state.modeMix = state.targetModeMix;
+      }
+
+      const m = state.modeMix;
+      skyUniforms.uTime.value = elapsed;
+      skyUniforms.uModeMix.value = m;
+      cloudUniforms.uTime.value = elapsed;
+      cloudUniforms.uModeMix.value = m;
+      starUniforms.uTime.value = elapsed;
+      starUniforms.uModeMix.value = m;
+      waterUniforms.uTime.value = elapsed;
+      waterUniforms.uModeMix.value = m;
+      waterUniforms.uCameraPos.value.copy(camera.position);
+
+      // Show smoke slowly clears from over the water
+      smokeHaze = Math.max(0.12, smokeHaze - dt * 0.012);
+      hazeUniforms.uTime.value = elapsed;
+      hazeUniforms.uHaze.value = smokeHaze;
+      hazeUniforms.uModeMix.value = m;
+      hazeUniforms.uCameraPos.value.copy(camera.position);
+
+      // Update lighting, shoreline silhouettes, cabin vs city lights
+      hemiLight.color.setRGB(
+        THREE.MathUtils.lerp(0.24, 0.08, m),
+        THREE.MathUtils.lerp(0.38, 0.12, m),
+        THREE.MathUtils.lerp(0.68, 0.25, m)
+      );
+      hemiLight.intensity = THREE.MathUtils.lerp(0.75, 0.38, m);
+
+      shoreline.hillMat.color.setRGB(
+        THREE.MathUtils.lerp(0.016, 0.005, m),
+        THREE.MathUtils.lerp(0.026, 0.009, m),
+        THREE.MathUtils.lerp(0.055, 0.020, m)
+      );
+      shoreline.sideMat.color.copy(shoreline.hillMat.color).multiplyScalar(0.75);
+
+      buildingMat.opacity = THREE.MathUtils.smoothstep(m, 0.15, 0.95);
+      skylineGroup.visible = buildingMat.opacity > 0.01;
+      cityWindowLights.material.uniforms.uTime.value = elapsed;
+      cityWindowLights.material.uniforms.uOpacity.value = THREE.MathUtils.smoothstep(m, 0.2, 0.95);
+      cabinLights.material.uniforms.uTime.value = elapsed;
+      cabinLights.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(0.92, 0.35, m);
+
+      // Gently bob floating launch barges on the lake waves
+      for (const b of barges) {
+        const waveY = Math.sin(elapsed * 1.35 + b.phase) * 0.16 + Math.cos(elapsed * 1.9 + b.phase * 1.4) * 0.08;
+        b.group.position.y = waveY;
+        const bobVel = Math.cos(elapsed * 1.35 + b.phase) * 1.35 * 0.16 - Math.sin(elapsed * 1.9 + b.phase * 1.4) * 1.9 * 0.08;
+        bargeData[barges.indexOf(b)].set(b.baseX, b.baseZ, bobVel, 0);
+        b.group.rotation.z = Math.cos(elapsed * 1.35 + b.phase) * 0.025;
+        b.group.rotation.x = Math.sin(elapsed * 1.7 + b.phase) * 0.02;
+        const blink = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 3.0 + b.phase), 4.0);
+        b.beaconMat.color.setRGB(1.0 * blink, 0.22 * blink, 0.14 * blink);
+      }
+
+      // Automatic show choreographer (mostly aerial shells, with a 20-rocket barrage every ~5th cycle)
+      if (state.autoShow) {
+        autoTimer -= dt;
+        if (autoTimer <= 0) {
+          autoCycle++;
+          if (autoCycle % 5 === 0) {
+            launchRocketBarrage(20);
+            autoTimer = 3.6 + Math.random() * 0.9;
+          } else {
+            fireVolley(state.burstCount);
+            // Pace cadence nicely based on volley size
+            autoTimer = 2.6 + Math.min(2.6, state.burstCount * 0.14) + Math.random() * 1.1;
+          }
+        }
+      }
+
+      // Update ascending shells & barrage rockets
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.age += dt;
+        r.vel.y -= r.gravity * dt;
+        r.pos.addScaledVector(r.vel, dt);
+
+        if (r.isBarrage) {
+          // Organic stick-rocket weave as it climbs steeply skyward
+          const wobble = Math.sin(r.age * r.wobbleFreq + r.wobblePhase) * r.wobbleAmp * dt;
+          const wobbleZ = Math.cos(r.age * r.wobbleFreq * 0.8 + r.wobblePhase) * r.wobbleAmp * 0.6 * dt;
+          r.pos.x += wobble;
+          r.pos.z += wobbleZ;
+
+          // Dense, long-streaming glowing comet tail + incandescent head spark
+          r.trailTimer += dt;
+          while (r.trailTimer >= 0.0085) {
+            r.trailTimer -= 0.0085;
+            spawnSpark({
+              x: r.pos.x + (Math.random() - 0.5) * 0.18,
+              y: r.pos.y,
+              z: r.pos.z + (Math.random() - 0.5) * 0.18,
+              vx: -r.vel.x * 0.10 + (Math.random() - 0.5) * 2.1,
+              vy: -r.vel.y * 0.10 - 2.2,
+              vz: -r.vel.z * 0.10 + (Math.random() - 0.5) * 2.1,
+              c1: r.tailC1,
+              c2: r.tailC2,
+              life: 0.62 + Math.random() * 0.42,
+              drag: 1.75,
+              gravity: 4.8,
+              size: 2.3 + Math.random() * 0.9,
+              strobe: Math.random() < 0.35 ? 18 : 0,
+              brightness: 2.75,
+              trailFade: 1.0,
+              sizeNorm: 0.45,
+            });
+          }
+
+          if (r.age >= r.flightTime) {
+            detonateBarrageRocket(r);
+            rockets.splice(i, 1);
+          }
+        } else {
+          // Rising golden comet tail sparks for standard aerial mortar shells
+          r.trailTimer += dt;
+          while (r.trailTimer >= 0.014) {
+            r.trailTimer -= 0.014;
+            spawnSpark({
+              x: r.pos.x + (Math.random() - 0.5) * 0.2,
+              y: r.pos.y,
+              z: r.pos.z + (Math.random() - 0.5) * 0.2,
+              vx: -r.vel.x * 0.08 + (Math.random() - 0.5) * 1.8,
+              vy: -r.vel.y * 0.08 - 1.5,
+              vz: -r.vel.z * 0.08 + (Math.random() - 0.5) * 1.8,
+              c1: new THREE.Color(1.0, 0.90, 0.65),
+              c2: new THREE.Color(1.0, 0.48, 0.14),
+              life: 0.34 + Math.random() * 0.24,
+              drag: 2.0,
+              gravity: 5.5,
+              size: 2.1 + r.sizeNorm * 0.8,
+              brightness: 2.35,
+              trailFade: 0.85,
+              sizeNorm: r.sizeNorm,
+            });
+          }
+
+          if (r.age >= r.flightTime) {
+            detonateRocket(r);
+            rockets.splice(i, 1);
+          }
+        }
+      }
+
+      // Update explosion flash sprites
+      for (let i = flashes.length - 1; i >= 0; i--) {
+        const f = flashes[i];
+        f.age += dt;
+        const p = f.age / f.duration;
+        if (p >= 1) {
+          scene.remove(f.sprite);
+          f.mat.dispose();
+          flashes.splice(i, 1);
+          continue;
+        }
+        const easeOut = 1 - Math.pow(1 - p, 3);
+        const s = f.maxScale * (0.35 + 0.65 * easeOut);
+        f.sprite.scale.set(s, s, 1);
+        f.mat.opacity = Math.pow(1 - p, 1.8);
+      }
+
+      // Update drifting illuminated smoke puffs
+      for (let i = smokes.length - 1; i >= 0; i--) {
+        const sm = smokes[i];
+        sm.age += dt;
+        const p = sm.age / sm.duration;
+        if (p >= 1) {
+          scene.remove(sm.sprite);
+          sm.mat.dispose();
+          smokes.splice(i, 1);
+          continue;
+        }
+        sm.sprite.position.addScaledVector(sm.vel, dt);
+        const s = sm.baseScale * (0.65 + p * 1.35);
+        sm.sprite.scale.set(s, s, 1);
+        sm.mat.opacity = Math.sin(p * Math.PI) * 0.16 * (1 - p * 0.4);
+      }
+
+      // Update dynamic burst point lights & push uniforms to lake water shader
+      for (let i = 0; i < MAX_BURST_LIGHTS; i++) {
+        const slot = burstLights[i];
+        slot.age += dt;
+        const p = slot.age / slot.maxAge;
+        if (p < 1) {
+          const decay = Math.pow(1 - p, 2.1);
+          const intensity = slot.baseIntensity * decay;
+          slot.light.intensity = intensity;
+          burstLightPositions[i].copy(slot.light.position);
+          const waterBoost = (intensity / 80.0);
+          burstLightColors[i].set(
+            slot.color.r * waterBoost,
+            slot.color.g * waterBoost,
+            slot.color.b * waterBoost
+          );
+        } else {
+          slot.light.intensity = 0;
+          burstLightColors[i].set(0, 0, 0);
+        }
+      }
+
+      // Update all sparks & record trail history at steady cadence
+      trailSampleAcc += dt;
+      const shiftTrail = trailSampleAcc >= 0.016;
+      if (shiftTrail) trailSampleAcc = Math.min(trailSampleAcc - 0.016, 0.016);
+
+      const windX = Math.sin(elapsed * 0.35) * 0.65 + 0.55;
+      emberSplashCooldown -= dt;
+      let i = 0;
+      while (i < activeSparks) {
+        spAge[i] += dt;
+        const life = spLife[i];
+        if (spAge[i] >= life || spPosY[i] < 0.08) {
+          // Still-burning ember hitting the lake: tiny ripple ring, froth & a last glint
+          if (spPosY[i] < 0.08 && spAge[i] < life && emberSplashCooldown <= 0 &&
+              Math.abs(spPosX[i]) < 150 && spPosZ[i] < 20 && spPosZ[i] > -140) {
+            const heat = Math.pow(1 - spAge[i] / life, 1.45) * spBrightness[i];
+            if (heat > 0.25) {
+              addRipple(spPosX[i], spPosZ[i], THREE.MathUtils.clamp(0.12 + heat * 0.08, 0.12, 0.32));
+              spawnFlash(new THREE.Vector3(spPosX[i], 0.15, spPosZ[i]),
+                new THREE.Color(spColR[i], spColG[i], spColB[i]), 1.6, 0.12);
+              emberSplashCooldown = 0.06;
+            }
+          }
+          // Check secondary pyrotechnic triggers before removal
+          const fl = spFlags[i];
+          if (fl === 1 && spPosY[i] > 5) {
+            // Crossette 4-way crisp split + secondary snap report!
+            const px = spPosX[i], py = spPosY[i], pz = spPosZ[i];
+            const c = new THREE.Color(spCol2R[i], spCol2G[i], spCol2B[i]);
+            const sNorm = spSizeNorm[i];
+            spawnFlash(new THREE.Vector3(px, py, pz), c, 5.5 + sNorm * 4, 0.14);
+            if (Math.random() < 0.38) {
+              audio.playReport({
+                pan: computeStereoPan(px, pz),
+                sizeNorm: sNorm * 0.55,
+                distance: 60,
+                type: 'peony',
+                isSecondary: true,
+              });
+            }
+            for (let k = 0; k < 4; k++) {
+              const d = randomSphereDir();
+              const spd = 8.5 + sNorm * 6.5;
+              spawnSpark({
+                x: px, y: py, z: pz,
+                vx: d.x * spd, vy: d.y * spd, vz: d.z * spd,
+                c1: c, c2: new THREE.Color(1, 0.92, 0.72),
+                life: 0.75 + Math.random() * 0.4,
+                drag: 1.75,
+                gravity: 6.5,
+                size: 2.3,
+                brightness: 2.6,
+                trailFade: 0.85,
+                sizeNorm: sNorm,
+              });
+            }
+          } else if (fl === 2 && spPosY[i] > 4) {
+            // Dragon-egg crackle micro-burst
+            const px = spPosX[i], py = spPosY[i], pz = spPosZ[i];
+            for (let k = 0; k < 4; k++) {
+              const d = randomSphereDir();
+              const spd = 4.5 + Math.random() * 5.0;
+              spawnSpark({
+                x: px, y: py, z: pz,
+                vx: d.x * spd, vy: d.y * spd, vz: d.z * spd,
+                c1: new THREE.Color(1.0, 0.96, 0.82),
+                c2: new THREE.Color(1.0, 0.72, 0.35),
+                life: 0.18 + Math.random() * 0.18,
+                drag: 2.8,
+                gravity: 6.0,
+                size: 2.2,
+                strobe: 35,
+                brightness: 3.4,
+                trailFade: 0.3,
+                sizeNorm: spSizeNorm[i],
+              });
+            }
+          }
+          removeSpark(i);
+          continue;
+        }
+
+        // Aerodynamic drag + gravity + gentle lake breeze
+        const dragFactor = Math.exp(-spDrag[i] * dt);
+        spVelX[i] = spVelX[i] * dragFactor + windX * dt * 0.45;
+        spVelY[i] = spVelY[i] * dragFactor - spGravity[i] * dt;
+        spVelZ[i] = spVelZ[i] * dragFactor;
+
+        spPosX[i] += spVelX[i] * dt;
+        spPosY[i] += spVelY[i] * dt;
+        spPosZ[i] += spVelZ[i] * dt;
+
+        // Shift trail vertices
+        const hBase = i * TRAIL_POINTS;
+        if (shiftTrail) {
+          for (let h = TRAIL_POINTS - 1; h > 0; h--) {
+            spHistX[hBase + h] = spHistX[hBase + h - 1];
+            spHistY[hBase + h] = spHistY[hBase + h - 1];
+            spHistZ[hBase + h] = spHistZ[hBase + h - 1];
+          }
+        }
+        spHistX[hBase] = spPosX[i];
+        spHistY[hBase] = spPosY[i];
+        spHistZ[hBase] = spPosZ[i];
+
+        // Compute current HDR color & twinkle/fade envelope
+        const t = spAge[i] / life;
+        const fade = Math.pow(1 - t, 1.45);
+        let flicker = 1.0;
+        if (spStrobe[i] > 0) {
+          flicker = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * spStrobe[i] + i * 1.7), 3.0);
+        }
+        const bri = spBrightness[i] * fade * flicker;
+
+        const r = THREE.MathUtils.lerp(spColR[i], spCol2R[i], t);
+        const g = THREE.MathUtils.lerp(spColG[i], spCol2G[i], t);
+        const b = THREE.MathUtils.lerp(spColB[i], spCol2B[i], t);
+
+        // Fill Head Point attributes
+        const i3 = i * 3;
+        headPosArr[i3]     = spPosX[i];
+        headPosArr[i3 + 1] = spPosY[i];
+        headPosArr[i3 + 2] = spPosZ[i];
+        headColArr[i3]     = r * bri;
+        headColArr[i3 + 1] = g * bri;
+        headColArr[i3 + 2] = b * bri;
+        headSizeArr[i]     = spSize[i] * (0.45 + 0.55 * fade) * (0.75 + 0.25 * flicker);
+
+        // Fill Trail LineSegments attributes (lush glowing pyrotechnic tails)
+        const tf = spTrailFade[i] * fade * 0.92;
+        let segPtr = i * TRAIL_SEGS * 6;
+        for (let s = 0; s < TRAIL_SEGS; s++) {
+          const w0 = Math.pow(1 - s / TRAIL_SEGS, 1.35) * tf * spBrightness[i] * 0.95;
+          const w1 = Math.pow(1 - (s + 1) / TRAIL_SEGS, 1.35) * tf * spBrightness[i] * 0.95;
+
+          trailPosArr[segPtr]     = spHistX[hBase + s];
+          trailPosArr[segPtr + 1] = spHistY[hBase + s];
+          trailPosArr[segPtr + 2] = spHistZ[hBase + s];
+          trailPosArr[segPtr + 3] = spHistX[hBase + s + 1];
+          trailPosArr[segPtr + 4] = spHistY[hBase + s + 1];
+          trailPosArr[segPtr + 5] = spHistZ[hBase + s + 1];
+
+          trailColArr[segPtr]     = r * w0;
+          trailColArr[segPtr + 1] = g * w0;
+          trailColArr[segPtr + 2] = b * w0;
+          trailColArr[segPtr + 3] = r * w1;
+          trailColArr[segPtr + 4] = g * w1;
+          trailColArr[segPtr + 5] = b * w1;
+          segPtr += 6;
+        }
+        i++;
+      }
+
+      // Upload active slice to GPU
+      headGeo.setDrawRange(0, activeSparks);
+      headPosAttr.needsUpdate = true;
+      headColAttr.needsUpdate = true;
+      headSizeAttr.needsUpdate = true;
+
+      trailGeo.setDrawRange(0, activeSparks * TRAIL_SEGS * 2);
+      trailPosAttr.needsUpdate = true;
+      trailColAttr.needsUpdate = true;
+
+      // Update acoustic report meter UI bars
+      state.reportEnergy = Math.max(0, state.reportEnergy - dt * 2.4);
+      const e = state.reportEnergy;
+      reportBarSpans.forEach((span, idx) => {
+        const wave = 0.55 + 0.45 * Math.sin(elapsed * 28 + idx * 1.4);
+        const h = 3 + Math.round(e * wave * 10);
+        span.style.height = `${h}px`;
+      });
+
+      // Update HUD active stats smoothly ~4x/sec
+      statsAcc += dt;
+      if (statsAcc > 0.25) {
+        statsAcc = 0;
+        const activeLights = burstLights.filter((bl) => bl.age < bl.maxAge).length;
+        const estBursts = rockets.length + activeLights;
+        statsCaption.textContent = `${estBursts} active · ${activeSparks.toLocaleString()} sparks`;
+      }
+    }
+
+    function renderFrame() {
+      controls.update();
+
+      // Pass 1: Render planar lake reflection (sky, stars, moon, shore, barges & fireworks)
+      waterMesh.visible = false;
+      hazeMesh.visible = false;   // haze sits on the water plane; keep it out of the mirror
+      reflectCamera.position.set(camera.position.x, -camera.position.y, camera.position.z);
+      reflectCamera.lookAt(controls.target.x, -controls.target.y, controls.target.z);
+      reflectCamera.updateMatrixWorld();
+
+      renderer.setRenderTarget(reflectTarget);
+      renderer.clear();
+      renderer.render(scene, reflectCamera);
+      renderer.setRenderTarget(null);
+
+      // Pass 2: Render full scene with reflective rippling lake + selective HDR bloom
+      waterMesh.visible = true;
+      hazeMesh.visible = true;
+      composer.render();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      updateSimulation(dt);
+      renderFrame();
+    }
+
+    // Handle window resize cleanly
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+
+      reflectCamera.aspect = w / h;
+      reflectCamera.updateProjectionMatrix();
+
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
+      reflectTarget.setSize(Math.max(256, Math.floor(w * 0.5)), Math.max(256, Math.floor(h * 0.5)));
+
+      const pr = Math.min(window.devicePixelRatio, 2);
+      starUniforms.uPixelRatio.value = pr;
+      headMat.uniforms.uPixelRatio.value = pr;
+    });
+
+    animate();
+  </script>
+</body>
+</html>
