@@ -696,6 +696,33 @@
       'doubleRing'
     ];
 
+    // Rare star colours, the ones real pyrotechnicians struggle to make. Each is kept to
+    // a single narrow hue (no gold or white companions) so it reads as a colour of its own.
+    // `glow` scales star brightness: too bright and the hue bleaches toward white.
+    const RARE_COLORS = {
+      trueBlue:  { glow: 0.52, stars: [0x0060ff, 0x0070ff, 0x0050ff] },
+      purple:    { glow: 0.52, stars: [0xa800ff, 0xb818ff, 0x9800f0] },
+      lavender:  { glow: 0.45, stars: [0xa080ff, 0xb090ff, 0x9070f8] },
+      indigo:    { glow: 0.65, stars: [0x4400ff, 0x5000ff, 0x3800f0] },
+      turquoise: { glow: 0.55, stars: [0x00c8d0, 0x00d8dc, 0x00b0c0] },
+    };
+    // Shapes whose stars are all palette-coloured, so nothing dilutes the rare hue
+    const RARE_COLOR_SHAPES = ['peony', 'chrysanthemum', 'ring', 'doubleRing'];
+
+    // Shells that draw a picture in the sky
+    const PICTURE_PALETTES = {
+      smiley: [0xd0ccde, 0xff38d8],   // silver face & eyes, magenta smile
+      heart:  [0xff1020, 0xff3040],
+      star:   [0xffa61a, 0xffb52e],
+    };
+
+    // Chance that a shell is a rare one (any rare colour or picture)
+    const RARE_CHANCE = 1 / 15;
+    const FINALE_RARE_CHANCE = 1 / 5;
+    // Chance that a picture bursts facing the viewer; otherwise it points any which way
+    const PICTURE_FACING_CHANCE = 0.5;
+    const RARE_KINDS = [...Object.keys(RARE_COLORS), ...Object.keys(PICTURE_PALETTES)];
+
     const PALETTES = {
       july4: [
         // Patriotic classics & summer twilight brilliance
@@ -2318,7 +2345,8 @@
     const spStrobe = new Float32Array(MAX_SPARKS);     // >0 enables strobe/glitter frequency
     const spBrightness = new Float32Array(MAX_SPARKS);
     const spTrailFade = new Float32Array(MAX_SPARKS);  // trail opacity multiplier
-    const spFlags = new Uint8Array(MAX_SPARKS);        // bit 1 = crossette split, bit 2 = crackle end
+    const spFlags = new Uint8Array(MAX_SPARKS);        // 1 = crossette split, 2 = crackle end, SPARK_HOLD = burn steadily, then go out
+    const SPARK_HOLD = 4;
     const spSizeNorm = new Float32Array(MAX_SPARKS);
 
     // History ring buffers for each spark's luminous trail
@@ -2563,10 +2591,27 @@
     // =========================================================================
     const rockets = [];
 
+    const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+    const toColors = (hexList) => hexList.map((h) => new THREE.Color(h));
+
     function pickPalette() {
-      const list = PALETTES[state.mode];
-      const hexList = list[Math.floor(Math.random() * list.length)];
-      return hexList.map((h) => new THREE.Color(h));
+      return toColors(pickOne(PALETTES[state.mode]));
+    }
+
+    function pickShellKind(rareChance = RARE_CHANCE) {
+      return pickOne(Math.random() < rareChance ? RARE_KINDS : SHELL_TYPES);
+    }
+
+    // Turn a kind (regular type, rare colour or picture) into a burst type and palette
+    function resolveShell(kind) {
+      if (RARE_COLORS[kind]) {
+        const { stars, glow } = RARE_COLORS[kind];
+        return { type: pickOne(RARE_COLOR_SHAPES), palette: toColors(stars), isRareColor: true, glow };
+      }
+      if (PICTURE_PALETTES[kind]) {
+        return { type: kind, palette: toColors(PICTURE_PALETTES[kind]), isRareColor: false, glow: 1 };
+      }
+      return { type: kind, palette: pickPalette(), isRareColor: false, glow: 1 };
     }
 
     function pickShellSizeInches() {
@@ -2579,10 +2624,11 @@
       targetPos = null,
       shellInches = null,
       shellType = null,
+      rareChance = RARE_CHANCE,
       delay = 0,
     } = {}) {
       if (delay > 0) {
-        setTimeout(() => launchFirework({ targetPos, shellInches, shellType, delay: 0 }), delay * 1000);
+        setTimeout(() => launchFirework({ targetPos, shellInches, shellType, rareChance, delay: 0 }), delay * 1000);
         return;
       }
 
@@ -2631,8 +2677,7 @@
       const vz = (tz - startZ) / flightTime;
       const vy = (ty - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
 
-      const palette = pickPalette();
-      const type = shellType || SHELL_TYPES[Math.floor(Math.random() * SHELL_TYPES.length)];
+      const { type, palette, isRareColor, glow } = resolveShell(shellType || pickShellKind(rareChance));
 
       rockets.push({
         pos: new THREE.Vector3(startX, startY, startZ),
@@ -2645,6 +2690,8 @@
         inches,
         type,
         palette,
+        isRareColor,
+        glow,
         trailTimer: 0,
       });
 
@@ -2666,14 +2713,169 @@
       return THREE.MathUtils.clamp(toObj.dot(camRight) * 1.15, -0.92, 0.92);
     }
 
+    // ---- Picture shells -----------------------------------------------------
+    // Each builder returns stars as { x, y, color, size, fixed } in a flat picture about
+    // 1 unit in radius. `fixed` stars carry the likeness, so they never fail to light.
+
+    const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+    const jitter = (amount) => (Math.random() + Math.random() - 1) * amount;
+
+    // Place `count` unevenly spaced stars along a polyline of [x, y] points
+    function starsAlongPath(points, count, color, closed) {
+      const path = closed ? [...points, points[0]] : points;
+      const lengths = [0];
+      for (let i = 1; i < path.length; i++) {
+        lengths.push(lengths[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+      }
+      const total = lengths[lengths.length - 1];
+      const gaps = closed ? count : count - 1;
+      const stars = [];
+      let seg = 1;
+      for (let i = 0; i < count; i++) {
+        // Nudge each star along the line, but hold the first (and last, if open) in place
+        const anchored = i === 0 || (!closed && i === count - 1);
+        const d = ((i + (anchored ? 0 : jitter(0.35))) / gaps) * total;
+        while (seg < path.length - 1 && lengths[seg] < d) seg++;
+        const f = (d - lengths[seg - 1]) / (lengths[seg] - lengths[seg - 1]);
+        stars.push({
+          x: THREE.MathUtils.lerp(path[seg - 1][0], path[seg][0], f),
+          y: THREE.MathUtils.lerp(path[seg - 1][1], path[seg][1], f),
+          color,
+          size: 1,
+          fixed: anchored,
+        });
+      }
+      return stars;
+    }
+
+    const PICTURE_BUILDERS = {
+      smiley([faceCol, smileCol], detail) {
+        const ring = [];
+        const phase = Math.random() * Math.PI * 2;
+        for (let i = 0; i < 72; i++) {
+          const a = phase + (i / 72) * Math.PI * 2;
+          ring.push([Math.cos(a), Math.sin(a)]);
+        }
+        const stars = starsAlongPath(ring, Math.round(34 + detail * 12), faceCol, true);
+
+        // Two big eyes, not quite level
+        const eyeX = rand(0.30, 0.38);
+        const eyeY = rand(0.30, 0.40);
+        for (const side of [-1, 1]) {
+          stars.push({ x: side * eyeX, y: eyeY + jitter(0.05), color: faceCol, size: 1.75, fixed: true });
+        }
+
+        // A smile that varies in width from shell to shell
+        const half = rand(1.0, 1.2);
+        const radius = rand(0.60, 0.68);
+        const smile = [];
+        for (let i = 0; i <= 24; i++) {
+          const a = -Math.PI / 2 + (i / 12 - 1) * half;
+          smile.push([Math.cos(a) * radius, Math.sin(a) * radius + 0.02]);
+        }
+        stars.push(...starsAlongPath(smile, Math.round(12 + detail * 5), smileCol, false));
+        return stars;
+      },
+
+      heart([c1, c2], detail) {
+        // Classic heart curve, traced as two halves so the cleft and the tip are always lit
+        const half = (dir) => {
+          const pts = [];
+          for (let i = 0; i <= 48; i++) {
+            const t = (i / 48) * Math.PI * dir;
+            pts.push([
+              Math.pow(Math.sin(t), 3),
+              (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16 + 0.12,
+            ]);
+          }
+          return pts;
+        };
+        const perSide = Math.round(21 + detail * 7);
+        return [
+          ...starsAlongPath(half(1), perSide, c1, false),
+          ...starsAlongPath(half(-1), perSide, c2, false).slice(1, -1), // cleft & tip already placed
+        ];
+      },
+
+      star([c1, c2], detail) {
+        // Ten edges between outer points and inner corners, each corner always lit
+        const inner = rand(0.39, 0.44);
+        const corner = (i) => {
+          const a = Math.PI / 2 + (i * Math.PI) / 5;
+          const rad = i % 2 === 0 ? 1.08 : inner;
+          return [Math.cos(a) * rad, Math.sin(a) * rad];
+        };
+        const perEdge = Math.round(5 + detail * 2);
+        const stars = [];
+        for (let i = 0; i < 10; i++) {
+          const edge = starsAlongPath([corner(i), corner(i + 1)], perEdge + 1, i % 2 ? c2 : c1, false);
+          stars.push(...edge.slice(0, -1)); // the next edge starts on this corner
+        }
+        return stars;
+      },
+    };
+
+    // Burst a flat picture, about half the time facing the viewer. Every star shares the same drag and gravity,
+    // so the picture keeps its shape as it opens, hangs and sinks. The randomness is in
+    // how the shell is tilted and stretched, and in each star's aim, timing and brightness.
+    function burstPicture(r) {
+      const { pos, sizeNorm, type, palette } = r;
+      const stars = PICTURE_BUILDERS[type](palette, sizeNorm);
+
+      const orient = new THREE.Quaternion();
+      if (Math.random() < PICTURE_FACING_CHANCE) {
+        // Face the camera, then tumble a little: yaw, pitch & roll
+        const facing = new THREE.Matrix4().lookAt(camera.position, pos, camera.up);
+        const tumble = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(jitter(0.35), jitter(0.55), jitter(0.45))
+        );
+        orient.setFromRotationMatrix(facing).multiply(tumble);
+      } else {
+        // Like a real shell: any orientation, even edge-on, upside down or back to front
+        orient.random();
+      }
+
+      const drag = 2.5;
+      const radius = 9.5 + sizeNorm * 9;
+      const speed = radius * drag;      // with drag, a star ends up speed / drag away
+      const stretchX = rand(0.94, 1.06);
+      const stretchY = rand(0.94, 1.06);
+      const burnTime = 2.3 + sizeNorm * 0.7;
+
+      for (const star of stars) {
+        if (!star.fixed && Math.random() < 0.04) continue;   // the odd dud star
+        const v = new THREE.Vector3(
+          star.x * stretchX + jitter(0.045),
+          star.y * stretchY + jitter(0.045),
+          jitter(0.10)
+        ).applyQuaternion(orient).multiplyScalar(speed);
+        spawnSpark({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: v.x, vy: v.y, vz: v.z,
+          c1: star.color, c2: star.color,
+          life: burnTime * rand(0.86, 1.1),
+          drag,
+          gravity: 4.2,
+          size: (3.0 + sizeNorm * 1.2) * star.size * rand(0.88, 1.12),
+          brightness: 1.8 * rand(0.8, 1.2),
+          trailFade: 0.16,   // barely any trail, or the streaks would fill the picture in
+          flags: SPARK_HOLD,
+          sizeNorm,
+        });
+      }
+    }
+
     function detonateRocket(r) {
       const pos = r.pos;
-      const { scale, sizeNorm, type, palette } = r;
+      const { scale, sizeNorm, type, palette, glow } = r;
       const c1 = palette[0];
       const c2 = palette[1] || palette[0];
       const c3 = palette[2] || c1;
       const gold = new THREE.Color(0xffd27a);
       const white = new THREE.Color(0xffffff);
+      // Rare colours burn cool: no gold embers or white pistil to bleach them
+      const ember = r.isRareColor ? c3 : gold;
+      const pistil = r.isRareColor ? c2 : white;
 
       // Flash, dynamic lake/shore point light & smoke puff
       const flashScale = 15 + scale * 16;
@@ -2691,13 +2893,15 @@
       const baseSpeed = 16.5 * scale;
       const countMult = 0.85 + sizeNorm * 1.35;
 
-      if (type === 'chrysanthemum') {
+      if (PICTURE_PALETTES[type]) {
+        burstPicture(r);
+      } else if (type === 'chrysanthemum') {
         const count = Math.floor(150 * countMult);
         for (let i = 0; i < count; i++) {
           const dir = randomSphereDir();
           const spd = baseSpeed * (0.86 + Math.random() * 0.26);
           const colA = i % 3 === 0 ? c2 : c1;
-          const colB = i % 4 === 0 ? c3 : gold;
+          const colB = i % 4 === 0 ? c3 : ember;
           spawnSpark({
             x: pos.x, y: pos.y, z: pos.z,
             vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
@@ -2706,7 +2910,7 @@
             drag: 1.55,
             gravity: 6.2,
             size: 2.3 + sizeNorm * 1.2,
-            brightness: 2.5,
+            brightness: 2.5 * glow,
             trailFade: 0.95,
             sizeNorm,
           });
@@ -2719,12 +2923,12 @@
           spawnSpark({
             x: pos.x, y: pos.y, z: pos.z,
             vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
-            c1: white, c2: c2,
+            c1: pistil, c2: c2,
             life: 0.95 + Math.random() * 0.45,
             drag: 1.8,
             gravity: 5.5,
             size: 2.0 + sizeNorm * 0.8,
-            brightness: 2.8,
+            brightness: 2.8 * glow,
             trailFade: 0.7,
             sizeNorm,
           });
@@ -2743,7 +2947,7 @@
             drag: 1.85,
             gravity: 5.6,
             size: 2.9 + sizeNorm * 1.3,
-            brightness: 2.9,
+            brightness: 2.9 * glow,
             trailFade: 0.55,
             sizeNorm,
           });
@@ -2790,7 +2994,7 @@
             drag: 1.65,
             gravity: 5.5,
             size: 2.8 + sizeNorm * 1.1,
-            brightness: 2.9,
+            brightness: 2.9 * glow,
             trailFade: 0.85,
             sizeNorm,
           });
@@ -2817,7 +3021,7 @@
             drag: 1.7,
             gravity: 5.5,
             size: 2.4 + sizeNorm * 0.9,
-            brightness: 2.7,
+            brightness: 2.7 * glow,
             trailFade: 0.8,
             sizeNorm,
           });
@@ -3062,12 +3266,12 @@
     }
 
     // Trigger a volley of N bursts (the user's configured Number of Bursts)
-    function fireVolley(count = state.burstCount, spreadSec = null) {
+    function fireVolley(count = state.burstCount, spreadSec = null, rareChance = RARE_CHANCE) {
       const n = Math.max(1, Math.min(20, Math.round(count)));
       const totalSpread = spreadSec !== null ? spreadSec : Math.min(2.4, 0.28 + n * 0.11);
       for (let i = 0; i < n; i++) {
         const delay = n === 1 ? 0 : (i / (n - 1)) * totalSpread * (0.75 + Math.random() * 0.35);
-        launchFirework({ delay });
+        launchFirework({ delay, rareChance });
       }
     }
 
@@ -3078,18 +3282,19 @@
       const wave3 = Math.max(8, Math.min(18, Math.round(state.burstCount * 1.6)));
 
       launchRocketBarrage(20);
-      setTimeout(() => fireVolley(wave1, 1.3), 1100);
-      setTimeout(() => fireVolley(wave2, 1.3), 2600);
+      setTimeout(() => fireVolley(wave1, 1.3, FINALE_RARE_CHANCE), 1100);
+      setTimeout(() => fireVolley(wave2, 1.3, FINALE_RARE_CHANCE), 2600);
       setTimeout(() => {
         for (let i = 0; i < wave3; i++) {
           const x = -54 + (i / Math.max(1, wave3 - 1)) * 108 + (Math.random() - 0.5) * 8;
           const y = 30 + Math.random() * 26;
           const z = -42 - Math.random() * 34;
           const bigSize = Math.max(state.minSize, state.maxSize - Math.random() * 2.5);
+          const regularType = i % 3 === 0 ? 'willow' : (i % 3 === 1 ? 'chrysanthemum' : 'crackle');
           launchFirework({
             targetPos: new THREE.Vector3(x, y, z),
             shellInches: bigSize,
-            shellType: i % 3 === 0 ? 'willow' : (i % 3 === 1 ? 'chrysanthemum' : 'crackle'),
+            shellType: Math.random() < FINALE_RARE_CHANCE ? pickOne(RARE_KINDS) : regularType,
             delay: Math.random() * 0.55,
           });
         }
@@ -3602,7 +3807,7 @@
 
         // Compute current HDR color & twinkle/fade envelope
         const t = spAge[i] / life;
-        const fade = Math.pow(1 - t, 1.45);
+        const fade = spFlags[i] === SPARK_HOLD ? 1 - t * t * t : Math.pow(1 - t, 1.45);
         let flicker = 1.0;
         if (spStrobe[i] > 0) {
           flicker = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * spStrobe[i] + i * 1.7), 3.0);

@@ -129,7 +129,7 @@ from, the point where it should burst, and how long the climb should take, it so
 for the launch velocity that arrives at that point at that moment, allowing for
 gravity. That's how clicking the sky can put a burst right where you clicked.
 
-When a shell reaches its apex it bursts as one of nine types:
+When a shell reaches its apex it usually bursts as one of nine regular types:
 
 | Type | What it does |
 |---|---|
@@ -147,7 +147,34 @@ Crossettes and crackles use a flag on each spark. When a flagged spark burns out
 spawns its own small burst at that point (and, for crossettes, sometimes a secondary
 report).
 
-Colours come from two palettes. July 4th uses reds, whites, blues and warm golds; New
+**Picture shells** draw something recognisable in the sky:
+
+| Picture | What it looks like |
+|---|---|
+| **Smiley** | a ring of silver stars with two big eyes and a magenta smile |
+| **Heart** | a red heart outline |
+| **Star** | a gold five-pointed star outline |
+
+A picture is laid out flat. Each shell has a 50% chance of bursting facing the viewer;
+otherwise it points in a random direction, as real ones do, so it may appear edge-on or
+upside down. All of its stars share the same
+drag and gravity, so it keeps its shape as it opens, hangs and sinks. To look like a
+real shell rather than a stamp, each one is tilted and stretched a little, its stars are
+unevenly spaced, slightly off aim and burn out at different moments, and the odd one
+never lights. The stars that carry the likeness, such as the eyes and the points of the
+star, always do.
+
+**Rare colours** are the ones that are hard to make with real chemistry: true blue,
+purple, lavender, indigo and turquoise. They appear as peonies, chrysanthemums, rings and
+double rings in that one hue, with no gold or white stars mixed in. They burn dimmer
+than the regular shells, because a brighter star bleaches toward white, which is also
+the trouble with real blue stars.
+
+About 1 shell in 15 is a rare one, meaning a picture or a rare colour, in both shows.
+In the Grand Finale it's 1 in 5. `RARE_CHANCE`, `FINALE_RARE_CHANCE` and
+`PICTURE_FACING_CHANCE` in the code set these odds.
+
+The other colours come from two palettes. July 4th uses reds, whites, blues and warm golds; New
 Year's Eve uses champagne gold, platinum, icy cyan and violet.
 
 **Rocket barrages** are a separate kind of firework: about 20 sky rockets launched
@@ -321,25 +348,25 @@ across the stereo field.
 
 ## Finding your way around the code
 
-`index.html` is about 3,700 lines: CSS and the control panel markup at the top, then
+`index.html` is about 3,900 lines: CSS and the control panel markup at the top, then
 one module script divided into sections by banner comments.
 
 | Section | Line | What's in it |
 |---|---|---|
-| Configuration & state | 670 | Show settings, the nine shell types, the two colour palettes |
-| Audio engine | 725 | The Web Audio synth: reports, crackles, launches, rocket whooshes, lake reverb |
-| Scene & renderer | 1105 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
-| Sky | 1240 | Sky gradient, sunset afterglow, moon |
-| Stars | 1364 | The twinkling starfield |
-| Clouds | 1456 | The lit, drifting cloud layer |
-| Shoreline & barges | 1600 | Hills, NYE skyline, cabin and city lights, the launch barges |
-| **Water** | 1854 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
-| Smoke haze | 2214 | The low smoke layer over the water |
-| Particle engine | 2293 | Spark arrays, head and trail rendering, flashes, smoke puffs |
-| Shells & rockets | 2562 | Launch ballistics, all nine burst types, barrages, volleys, finale |
-| Click to launch | 3100 | Turning a click into a burst position |
-| UI | 3133 | Panel bindings, mode switching, keyboard shortcuts |
-| Loop | 3280 | Per-frame simulation, auto show, the two-pass render |
+| Configuration & state | 670 | Show settings, shell types, rare colours, pictures, the two colour palettes |
+| Audio engine | 752 | The Web Audio synth: reports, crackles, launches, rocket whooshes, lake reverb |
+| Scene & renderer | 1132 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
+| Sky | 1267 | Sky gradient, sunset afterglow, moon |
+| Stars | 1391 | The twinkling starfield |
+| Clouds | 1483 | The lit, drifting cloud layer |
+| Shoreline & barges | 1627 | Hills, NYE skyline, cabin and city lights, the launch barges |
+| **Water** | 1881 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
+| Smoke haze | 2241 | The low smoke layer over the water |
+| Particle engine | 2320 | Spark arrays, head and trail rendering, flashes, smoke puffs |
+| Shells & rockets | 2590 | Launch ballistics, all the burst types, picture shells, barrages, volleys, finale |
+| Click to launch | 3305 | Turning a click into a burst position |
+| UI | 3338 | Panel bindings, mode switching, keyboard shortcuts |
+| Loop | 3485 | Per-frame simulation, auto show, the two-pass render |
 
 The water shader is the most rewarding place to experiment. Its comments point out
 the values that control how rough the water is, how long the reflection streaks are,
