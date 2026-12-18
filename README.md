@@ -67,6 +67,8 @@ The control panel has:
 - **Burst Size Range:** the smallest and largest shell size, from 3" to 16". Bigger
   shells climb higher, burst wider, hang longer and are louder.
 - **Launch Volley**, **Grand Finale** and **Rocket Barrage** buttons.
+- **Test Midnight:** runs the New Year's midnight drone show now (see below), starting
+  5:00, 1:00 or 0:15 before midnight. Press it again to stop.
 - **Auto Display:** a built-in show that fires a volley every few seconds and a
   rocket barrage every fifth time.
 - **Reports** (sound on/off) and **Report Volume**.
@@ -193,6 +195,40 @@ Year's Eve uses champagne gold, platinum, icy cyan and violet.
 almost together in a fan across all three barges. Each has a long streaming tail and
 ends in a crisp salute and a small starburst. The **Grand Finale** opens with a
 barrage, then fires three waves of shells, each bigger than the last.
+
+#### The midnight drone show
+
+In the five minutes before midnight on December 31 (by your computer's clock), with
+the New Year's Eve setting on, 700 drones take off from the far shore and spell out
+the countdown in the sky behind the shells: `4:59` down to `0:11` in cool white, then
+the last ten seconds as big gold digits that flare on each tick. At midnight they spell
+the new year, `2027!`, in sweeping rainbow colours with sparkles, and stay up for a
+minute before flying home and landing. If the page is opened partway through, the
+drones take off then.
+
+The regular show changes around it. During the countdown the auto show fires fewer,
+smaller volleys and no barrages, and for the last 15 seconds it stops so all eyes are on
+the drones. Then the **midnight finale** goes up: about half a minute of fire that
+opens with salutes and a wall of shells across the sky (launched 1.5 seconds early so
+they burst on the stroke of midnight), builds through sustained volleys and rocket
+barrages, and ends with three walls back to back and a string of salutes. The auto
+show picks up again afterwards.
+
+**How the drones draw.** Each string is drawn in bold Arial into an offscreen canvas
+and sampled on a hexagonal grid; each lit sample becomes a drone position. When the
+text changes, every position goes to the nearest drone still free, so drones already
+on a stroke of the new digit stay put and only the changed parts move. Unused drones
+switch off and hover where they are. Each drone flies on a damped spring with a top
+speed, dims while it's crossing the sky so the text stays readable as it changes, and
+hovers with a slight wobble. The drones are ordinary scene points, so the lake
+reflects them.
+
+**Testing.** The **Test Midnight** button shifts the show's clock so it reads 5:00,
+1:00 or 0:15 before the coming New Year's midnight, and switches to New Year's Eve.
+Everything else runs exactly as it would on the night. The test ends itself after the
+drones land, or when you stop it or switch to July 4th. `DRONE_COUNT`,
+`DRONE_WINDOW_SEC`, `DRONE_HUSH_SEC` and `DRONE_CELEBRATE_SEC` in the code set the
+size and timing.
 
 #### Light from the bursts
 
@@ -417,26 +453,27 @@ final limiter on the output catches the moment a salute lands in the middle of a
 
 ## Finding your way around the code
 
-`index.html` is about 5,000 lines: CSS and the control panel markup at the top, then
+`index.html` is about 5,600 lines: CSS and the control panel markup at the top, then
 one module script divided into sections by banner comments.
 
 | Section | Line | What's in it |
 |---|---|---|
-| Configuration & state | 676 | Show settings, shell types, rare colours, pictures, the two colour palettes |
-| Audio engine | 771 | The Web Audio synth: reports, salutes, crackles, launches, rocket whooshes, lake reverb |
-| Scene & renderer | 1326 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
-| Sky | 1461 | Sky gradient, sunset afterglow, moon, salute sky flash |
-| Stars | 1598 | The twinkling starfield |
-| Clouds | 1690 | The lit, drifting cloud layer |
-| Shoreline | 1834 | The layered hills along the far shore |
-| Waterfront & barges | 1919 | Merged city and town buildings, the window shader, landmarks, bridge and train, Ferris wheel, marina, traffic, aircraft, crowd flashes, cabin lights, the launch barges |
-| **Water** | 2894 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
-| Smoke haze | 3254 | The low smoke layer over the water |
-| Particle engine | 3333 | Spark arrays, head and trail rendering, flashes, smoke puffs |
-| Shells & rockets | 3613 | Launch ballistics, all the burst types, picture shells, salutes, barrages, volleys, finale |
-| Click to launch | 4413 | Turning a click into a burst position |
-| UI | 4446 | Panel bindings, mode switching, keyboard shortcuts |
-| Loop | 4293 | Per-frame simulation, auto show, the two-pass render |
+| Configuration & state | 721 | Show settings, shell types, rare colours, pictures, the two colour palettes |
+| Audio engine | 828 | The Web Audio synth: reports, salutes, crackles, launches, rocket whooshes, lake reverb |
+| Scene & renderer | 1413 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
+| Sky | 1548 | Sky gradient, sunset afterglow, moon, salute sky flash |
+| Stars | 1685 | The twinkling starfield |
+| Clouds | 1777 | The lit, drifting cloud layer |
+| Shoreline | 1921 | The layered hills along the far shore |
+| Waterfront & barges | 2006 | Merged city and town buildings, the window shader, landmarks, bridge and train, Ferris wheel, marina, traffic, aircraft, crowd flashes, cabin lights, the launch barges |
+| **Water** | 2981 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
+| Smoke haze | 3341 | The low smoke layer over the water |
+| Particle engine | 3420 | Spark arrays, head and trail rendering, flashes, smoke puffs |
+| Shells & rockets | 3700 | Launch ballistics, all the burst types, picture shells, salutes, barrages, volleys, finale |
+| Midnight drone show | 4502 | The countdown clock, text-to-drone formations, the swarm, the midnight finale, the test clock |
+| Click to launch | 4883 | Turning a click into a burst position |
+| UI | 4916 | Panel bindings, mode switching, the midnight test, keyboard shortcuts |
+| Loop | 5107 | Per-frame simulation, auto show, the two-pass render |
 
 The water shader is the most rewarding place to experiment. Its comments point out
 the values that control how rough the water is, how long the reflection streaks are,

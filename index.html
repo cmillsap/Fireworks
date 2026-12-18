@@ -417,6 +417,43 @@
       background: linear-gradient(135deg, rgba(196, 140, 48, 0.85), rgba(92, 126, 214, 0.85));
     }
 
+    /* Midnight drone-show test */
+    .midnight-test {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .midnight-test select {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4f8ff;
+      border: 1px solid rgba(150, 195, 255, 0.25);
+      border-radius: 10px;
+      padding: 0 8px;
+      font-size: 0.78rem;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .midnight-test select option {
+      background: #18213a;
+    }
+
+    .action-btn.midnight {
+      background: linear-gradient(135deg, rgba(48, 58, 120, 0.85), rgba(150, 110, 210, 0.75));
+      border-color: rgba(200, 180, 255, 0.4);
+    }
+
+    .action-btn.midnight:hover {
+      background: linear-gradient(135deg, rgba(60, 72, 145, 0.92), rgba(170, 128, 232, 0.85));
+    }
+
+    .action-btn.midnight.running {
+      background: rgba(200, 70, 90, 0.7);
+      border-color: rgba(255, 150, 160, 0.45);
+    }
+
     /* Toggle pills row */
     .toggle-row {
       display: flex;
@@ -622,6 +659,14 @@
         <button id="finale-btn" class="action-btn finale">Grand Finale</button>
       </div>
       <button id="barrage-btn" class="action-btn barrage">Rocket Barrage (20)</button>
+      <div class="midnight-test" title="Pretend it's New Year's Eve, this long before midnight">
+        <select id="midnight-test-start" aria-label="Start the midnight test this long before midnight">
+          <option value="300">5:00</option>
+          <option value="60" selected>1:00</option>
+          <option value="15">0:15</option>
+        </select>
+        <button id="midnight-test-btn" class="action-btn midnight">Test Midnight</button>
+      </div>
 
       <!-- Auto Show & Audio Reports -->
       <div class="toggle-row">
@@ -743,6 +788,16 @@
       Math.min(1.1, Math.max(0.3, distance * SALUTE_SOUND_DELAY_PER_UNIT));
     // How much of the sky flash and glare is left with Reduce Flash on
     const SALUTE_REDUCED_FLASH = 0.3;
+
+    // Midnight drone show (New Year's Eve, Dec 31 only, by the local clock)
+    const DRONE_COUNT = 700;
+    const DRONE_WINDOW_SEC = 5 * 60;      // the drones come out at 23:55
+    const DRONE_HUSH_SEC = 15;            // regular shells stop for the last 15 seconds
+    const DRONE_CELEBRATE_SEC = 60;       // the year stays up for a minute after midnight
+    const DRONE_CENTER = new THREE.Vector3(0, 60, -105);   // above and behind the shell bursts
+    const DRONE_CHAR_H = 19;              // character height (world units), up to 5 characters
+    const DRONE_BIG_CHAR_H = 30;          // the last ten seconds are drawn bigger
+    const DRONE_SPACING = 1.0;            // distance between neighbouring drones in a glyph
 
     const PALETTES = {
       july4: [
@@ -4444,6 +4499,387 @@
     }
 
     // =========================================================================
+    // MIDNIGHT DRONE SHOW (NEW YEAR'S EVE)
+    // =========================================================================
+    // From 23:55 on Dec 31 (local time, New Year's Eve setting only) a swarm of drones
+    // takes off from the far shore and spells out the countdown in the sky. At midnight
+    // they spell the new year, the massive midnight finale goes up in front of them, and
+    // a minute later they fly home. The test button fakes the clock to see it any day.
+
+    const midnight = {
+      testOffsetMs: 0,     // added to the real clock while a test runs
+      testing: false,
+      clock: null,         // the latest newYearClock() reading
+      finaleYear: null,    // the year whose finale has already fired
+      finaleToken: 0,      // bumped to cancel a finale's scheduled shells
+      finaleUntil: 0,      // performance.now() until which the auto show stands aside
+    };
+
+    // Where the show clock is relative to the nearest New Year's midnight: rel < 0 is
+    // seconds before it, rel >= 0 seconds after. Null outside the drone show's window.
+    function newYearClock() {
+      const t = Date.now() + midnight.testOffsetMs;
+      const y = new Date(t).getFullYear();
+      const toNext = (new Date(y + 1, 0, 1).getTime() - t) / 1000;
+      if (toNext <= DRONE_WINDOW_SEC) return { rel: -toNext, year: y + 1 };
+      const sincePast = (t - new Date(y, 0, 1).getTime()) / 1000;
+      if (sincePast < DRONE_CELEBRATE_SEC + 40) return { rel: sincePast, year: y };
+      return null;
+    }
+
+    // "4:59" down to "0:11", then just the seconds, drawn bigger: "10" ... "1"
+    function countdownText(secondsLeft) {
+      const s = Math.max(1, Math.ceil(secondsLeft - 1e-3));
+      if (s <= 10) return String(s);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    // ---- Formations: text drawn into a canvas, sampled on a hexagonal grid ----------
+    const glyphCanvas = document.createElement('canvas');
+    const glyphCtx = glyphCanvas.getContext('2d', { willReadFrequently: true });
+    const formationCache = new Map();
+
+    function textFormation(text) {
+      if (formationCache.has(text)) return formationCache.get(text);
+      const charH = text.length <= 2 ? DRONE_BIG_CHAR_H : DRONE_CHAR_H;
+      const PX = 8;                                   // canvas pixels per world unit
+      const capPx = charH * PX;
+      const fontPx = Math.round(capPx / 0.716);       // Arial's digits are ~0.716 em tall
+      const font = `700 ${fontPx}px Arial, Helvetica, sans-serif`;
+      let spacing = DRONE_SPACING;
+      let pts = [];
+      for (let attempt = 0; attempt < 10; attempt++) {
+        glyphCtx.font = font;
+        const w = Math.ceil(glyphCtx.measureText(text).width + capPx * 0.12 * text.length) + 16;
+        const h = Math.ceil(capPx * 1.3);
+        glyphCanvas.width = w;
+        glyphCanvas.height = h;
+        glyphCtx.font = font;               // resizing a canvas resets its state
+        glyphCtx.letterSpacing = `${Math.round(capPx * 0.12)}px`;
+        glyphCtx.fillStyle = '#fff';
+        glyphCtx.textAlign = 'center';
+        glyphCtx.textBaseline = 'alphabetic';
+        glyphCtx.fillText(text, w / 2 + capPx * 0.06, (h + capPx) / 2);
+        const data = glyphCtx.getImageData(0, 0, w, h).data;
+
+        pts = [];
+        const step = spacing * PX;
+        const rowStep = step * 0.866;
+        for (let row = 0, y = rowStep / 2; y < h; row++, y += rowStep) {
+          for (let x = (row % 2 ? step : step / 2); x < w; x += step) {
+            if (data[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] > 140) {
+              pts.push(new THREE.Vector3(
+                DRONE_CENTER.x + (x - w / 2) / PX,
+                DRONE_CENTER.y + (h / 2 - y) / PX,
+                DRONE_CENTER.z
+              ));
+            }
+          }
+        }
+        if (pts.length <= DRONE_COUNT) break;
+        spacing *= 1.07;                    // too few drones: spread them out a little
+      }
+      formationCache.set(text, pts);
+      return pts;
+    }
+
+    // ---- The swarm -------------------------------------------------------------------
+    const N_DRONES = DRONE_COUNT;
+    const dPos = new Float32Array(N_DRONES * 3);
+    const dVel = new Float32Array(N_DRONES * 3);
+    const dTgt = new Float32Array(N_DRONES * 3);
+    const dHome = new Float32Array(N_DRONES * 3);
+    const dLit = new Float32Array(N_DRONES);       // current light level, 0..1
+    const dLitTarget = new Float32Array(N_DRONES);
+    const dPhase = new Float32Array(N_DRONES);     // per-drone hover & twinkle offset
+    const dRenderPos = new Float32Array(N_DRONES * 3);
+    const dRenderCol = new Float32Array(N_DRONES * 3);
+
+    // Launch pad: a grid just in front of the far shore
+    for (let i = 0; i < N_DRONES; i++) {
+      const col = i % 50, row = Math.floor(i / 50);
+      dHome[i * 3] = -49 + col * 2;
+      dHome[i * 3 + 1] = 1.4;
+      dHome[i * 3 + 2] = -128 - row * 1.6;
+      dPhase[i] = Math.random() * Math.PI * 2;
+    }
+
+    const droneGeo = new THREE.BufferGeometry();
+    droneGeo.setAttribute('position', new THREE.BufferAttribute(dRenderPos, 3).setUsage(THREE.DynamicDrawUsage));
+    droneGeo.setAttribute('color', new THREE.BufferAttribute(dRenderCol, 3).setUsage(THREE.DynamicDrawUsage));
+    const droneMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
+      vertexShader: /* glsl */ `
+        attribute vec3 color;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          vColor = color;
+          float lum = max(color.r, max(color.g, color.b));
+          gl_PointSize = lum < 0.002 ? 0.0 : clamp(2.9 * uPixelRatio * (300.0 / max(10.0, -mv.z)), 2.0, 14.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          if (r > 0.5) discard;
+          // A hard LED point inside a soft glow
+          float core = exp(-r * r * 60.0);
+          float halo = exp(-r * r * 11.0) * 0.55;
+          gl_FragColor = vec4(vColor * (core * 1.3 + halo), clamp(core + halo, 0.0, 1.0));
+        }
+      `,
+    });
+    const dronePoints = new THREE.Points(droneGeo, droneMat);
+    dronePoints.frustumCulled = false;
+    dronePoints.visible = false;
+    scene.add(dronePoints);
+
+    const swarm = {
+      active: false,      // airborne (or landing)
+      leaving: false,
+      text: null,         // what the formation currently spells
+      style: 'count',     // 'count' | 'final' | 'year'
+      changedAt: 0,       // elapsed time of the last formation change
+      leftAt: 0,
+    };
+
+    function launchDrones() {
+      swarm.active = true;
+      swarm.leaving = false;
+      swarm.text = null;
+      dronePoints.visible = true;
+      for (let i = 0; i < N_DRONES; i++) {
+        for (let k = 0; k < 3; k++) {
+          dPos[i * 3 + k] = dHome[i * 3 + k];
+          dVel[i * 3 + k] = 0;
+        }
+        // Until given a place in the text, hold in a loose cloud just behind it, lights off
+        dTgt[i * 3] = dHome[i * 3] * 1.3;
+        dTgt[i * 3 + 1] = DRONE_CENTER.y - 18 + (i % 14) * 2.6;
+        dTgt[i * 3 + 2] = DRONE_CENTER.z - 10 - Math.random() * 6;
+        dLit[i] = 0;
+        dLitTarget[i] = 0.35;        // takeoff lights
+      }
+    }
+
+    // Give every point of the new text to the nearest drone still free. Drones that
+    // already sit on a point of the new text keep it, so only the changed digits move.
+    function setFormation(text) {
+      const pts = textFormation(text);
+      const taken = new Uint8Array(N_DRONES);
+      const order = pts.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      for (const pi of order) {
+        const p = pts[pi];
+        let best = -1, bestD = Infinity;
+        for (let j = 0; j < N_DRONES; j++) {
+          if (taken[j]) continue;
+          const dx = dPos[j * 3] - p.x, dy = dPos[j * 3 + 1] - p.y, dz = dPos[j * 3 + 2] - p.z;
+          const d = dx * dx + dy * dy + dz * dz;
+          if (d < bestD) { bestD = d; best = j; }
+        }
+        taken[best] = 1;
+        dTgt[best * 3] = p.x;
+        dTgt[best * 3 + 1] = p.y;
+        dTgt[best * 3 + 2] = p.z;
+        dLitTarget[best] = 1;
+      }
+      // The rest switch off and hover where they are, out of the way
+      for (let j = 0; j < N_DRONES; j++) {
+        if (taken[j]) continue;
+        dLitTarget[j] = 0;
+        if (swarm.text !== null) {
+          dTgt[j * 3] = dPos[j * 3];
+          dTgt[j * 3 + 1] = dPos[j * 3 + 1];
+          dTgt[j * 3 + 2] = DRONE_CENTER.z - 8;
+        }
+      }
+      swarm.text = text;
+      swarm.style = /!$/.test(text) ? 'year' : (text.length <= 2 ? 'final' : 'count');
+      swarm.changedAt = elapsed;
+    }
+
+    function recallDrones() {
+      swarm.leaving = true;
+      swarm.text = null;
+      swarm.leftAt = elapsed;
+      for (let i = 0; i < N_DRONES; i++) {
+        for (let k = 0; k < 3; k++) dTgt[i * 3 + k] = dHome[i * 3 + k];
+        dLitTarget[i] = 0.3;           // navigation lights on the way down
+      }
+    }
+
+    const droneCol = new THREE.Color();
+    function updateDrones(dt) {
+      if (!swarm.active) return;
+      const t = elapsed;
+      const sinceChange = t - swarm.changedAt;
+      const K = 30, D = 11, VMAX = 26;  // spring, damping, top speed
+      let airborne = 0;
+
+      for (let i = 0; i < N_DRONES; i++) {
+        const i3 = i * 3;
+        let dist2 = 0;
+        for (let k = 0; k < 3; k++) {
+          const d = dTgt[i3 + k] - dPos[i3 + k];
+          dist2 += d * d;
+          dVel[i3 + k] += (d * K - dVel[i3 + k] * D) * dt;
+        }
+        const sp = Math.hypot(dVel[i3], dVel[i3 + 1], dVel[i3 + 2]);
+        if (sp > VMAX) {
+          const f = VMAX / sp;
+          dVel[i3] *= f; dVel[i3 + 1] *= f; dVel[i3 + 2] *= f;
+        }
+        for (let k = 0; k < 3; k++) dPos[i3 + k] += dVel[i3 + k] * dt;
+        const dist = Math.sqrt(dist2);
+
+        // Landed: lights off
+        if (swarm.leaving && dist < 0.8) dLitTarget[i] = 0;
+        if (dist > 0.8 || dLit[i] > 0.01) airborne++;
+
+        dLit[i] += (dLitTarget[i] - dLit[i]) * Math.min(1, dt * 5);
+
+        // Colour by what's on show
+        const lit = dLitTarget[i] >= 1;
+        if (!lit || swarm.leaving) {
+          droneCol.setRGB(0.85, 0.9, 1.0);
+        } else if (swarm.style === 'count') {
+          droneCol.setRGB(0.72, 0.84, 1.0).multiplyScalar(1.5);
+        } else if (swarm.style === 'final') {
+          // Gold, flaring on each new second
+          const pulse = 1 + 0.9 * Math.exp(-sinceChange * 5);
+          droneCol.setRGB(1.0, 0.74, 0.3).multiplyScalar(1.6 * pulse);
+        } else {
+          // The new year: colour waves sweeping across, with white sparkles
+          const hue = (dTgt[i3] * 0.011 - t * 0.22 + 10) % 1;
+          droneCol.setHSL(hue, 0.85, 0.58).multiplyScalar(1.7);
+          if (Math.sin(t * 7.3 + dPhase[i] * 13.0) > 0.985) droneCol.setRGB(3.0, 3.0, 3.0);
+        }
+        // Drones dim while crossing the sky, so the text stays readable as it changes
+        const travel = Math.min(1, Math.max(0.28, 1.25 - dist * 0.12));
+        const b = dLit[i] * (lit && !swarm.leaving ? travel : 1);
+
+        dRenderCol[i3] = droneCol.r * b;
+        dRenderCol[i3 + 1] = droneCol.g * b;
+        dRenderCol[i3 + 2] = droneCol.b * b;
+        // A gentle hover wobble
+        const ph = dPhase[i];
+        dRenderPos[i3] = dPos[i3] + Math.sin(t * 1.3 + ph) * 0.06;
+        dRenderPos[i3 + 1] = dPos[i3 + 1] + Math.cos(t * 1.1 + ph * 1.7) * 0.06;
+        dRenderPos[i3 + 2] = dPos[i3 + 2];
+      }
+      droneGeo.attributes.position.needsUpdate = true;
+      droneGeo.attributes.color.needsUpdate = true;
+
+      if (swarm.leaving && (airborne === 0 || t - swarm.leftAt > 30)) {
+        swarm.active = false;
+        swarm.leaving = false;
+        dronePoints.visible = false;
+      }
+    }
+
+    // ---- The midnight finale -------------------------------------------------------
+    // Launched 1.5 s early so the first wall of shells bursts as the clock hits zero.
+    function triggerMidnightFinale() {
+      const token = ++midnight.finaleToken;
+      const at = (sec, fn) => setTimeout(() => {
+        if (midnight.finaleToken === token) fn();
+      }, sec * 1000);
+      midnight.finaleUntil = performance.now() + 36000;
+      waterfront.onBurst(3);
+
+      const bigShell = () => Math.max(state.minSize, state.maxSize - Math.random() * 3);
+      const wall = (n, spread) => {
+        for (let i = 0; i < n; i++) {
+          const x = -62 + (i + Math.random()) / n * 124;
+          launchFirework({
+            targetPos: new THREE.Vector3(x, 24 + Math.random() * 20, -38 - Math.random() * 40),
+            shellInches: bigShell(),
+            rareChance: FINALE_RARE_CHANCE,
+            saluteChance: 0,
+            delay: Math.random() * spread,
+          });
+        }
+      };
+      const salutes = (n, spread) => {
+        for (let i = 0; i < n; i++) {
+          launchFirework({
+            targetPos: new THREE.Vector3(-50 + Math.random() * 100, 30 + Math.random() * 14, -45 - Math.random() * 25),
+            shellInches: bigShell(),
+            shellType: 'salute',
+            delay: (i / Math.max(1, n - 1)) * spread,
+          });
+        }
+      };
+
+      // Midnight: salutes and a wall of shells across the whole sky, then two rocket
+      // barrages (held back until the count is over, so their fans don't hide the "1")
+      at(0, () => { salutes(4, 0.25); wall(20, 0.3); });
+      at(1.6, () => launchRocketBarrage(20));
+      at(2.2, () => launchRocketBarrage(20));
+      // Half a minute of sustained, building fire
+      for (let t = 2.0; t < 25; t += 0.9) {
+        const n = 5 + Math.floor(t / 4);
+        at(t, () => wall(n, 0.8));
+        if (Math.random() < 0.25) at(t + 0.4, () => salutes(1, 0));
+      }
+      for (let t = 6; t < 25; t += 6) at(t, () => launchRocketBarrage(20));
+      // The close: three walls back to back, then a string of salutes
+      at(26, () => { wall(16, 0.4); launchRocketBarrage(20); });
+      at(27.2, () => wall(18, 0.4));
+      at(28.4, () => { wall(20, 0.4); launchRocketBarrage(20); });
+      at(30.2, () => salutes(6, 1.6));
+    }
+
+    // What the auto show should do around midnight
+    function midnightShowMode() {
+      if (performance.now() < midnight.finaleUntil) return 'finale';
+      const c = midnight.clock;
+      if (!c || state.mode !== 'nye' || c.rel >= 0) return 'normal';
+      return -c.rel <= DRONE_HUSH_SEC ? 'hush' : 'thin';
+    }
+
+    function updateMidnight(dt) {
+      if (midnight.testing && state.mode !== 'nye') stopMidnightTest();
+      const c = newYearClock();
+      midnight.clock = c;
+      const nye = state.mode === 'nye';
+
+      let text = null;
+      if (nye && c) {
+        if (c.rel < 0) text = countdownText(-c.rel);
+        else if (c.rel < DRONE_CELEBRATE_SEC) text = `${c.year}!`;
+      }
+      if (text) {
+        if (!swarm.active) launchDrones();
+        else if (swarm.leaving) swarm.leaving = false;   // turn back in mid-air
+        if (text !== swarm.text) setFormation(text);
+      } else if (swarm.active && !swarm.leaving) {
+        recallDrones();
+      }
+
+      // The finale, once per new year
+      if (nye && c && c.rel >= -1.5 && c.rel < 5 && midnight.finaleYear !== c.year) {
+        midnight.finaleYear = c.year;
+        triggerMidnightFinale();
+      }
+
+      updateDrones(dt);
+
+      if (midnight.testing && (!c || c.rel > DRONE_CELEBRATE_SEC + 20)) stopMidnightTest();
+    }
+
+    // =========================================================================
     // INTERACTIVE CLICK-TO-LAUNCH IN THE SKY
     // =========================================================================
     const raycaster = new THREE.Raycaster();
@@ -4504,6 +4940,40 @@
       modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
       modeCaption.textContent = mode === 'nye' ? "New Year's Eve · Midnight" : 'July 4th · Blue Hour';
     }
+
+    // Midnight test: shift the show clock so it reads this many seconds before the
+    // coming New Year's midnight, and switch to New Year's Eve
+    const midnightTestBtn = document.getElementById('midnight-test-btn');
+    const midnightTestStart = document.getElementById('midnight-test-start');
+
+    function startMidnightTest(secondsBefore) {
+      const now = Date.now();
+      const nextNewYear = new Date(new Date(now).getFullYear() + 1, 0, 1).getTime();
+      midnight.testOffsetMs = nextNewYear - secondsBefore * 1000 - now;
+      midnight.testing = true;
+      midnight.finaleYear = null;
+      if (state.mode !== 'nye') setMode('nye');
+      modeCaption.textContent = "New Year's Eve · Midnight test";
+      midnightTestBtn.textContent = 'Stop Test';
+      midnightTestBtn.classList.add('running');
+    }
+
+    function stopMidnightTest() {
+      midnight.testing = false;
+      midnight.testOffsetMs = 0;
+      midnight.finaleToken++;          // cancel any finale shells still to come
+      midnight.finaleUntil = 0;
+      midnight.finaleYear = null;
+      if (state.mode === 'nye') modeCaption.textContent = "New Year's Eve · Midnight";
+      midnightTestBtn.textContent = 'Test Midnight';
+      midnightTestBtn.classList.remove('running');
+    }
+
+    midnightTestBtn.addEventListener('click', () => {
+      unlockAudio();
+      if (midnight.testing) stopMidnightTest();
+      else startMidnightTest(parseInt(midnightTestStart.value, 10));
+    });
 
     function updateSizeRangeUI() {
       const min = state.minSize;
@@ -4717,10 +5187,21 @@
         b.beaconMat.color.setRGB(1.0 * blink, 0.22 * blink, 0.14 * blink);
       }
 
+      // Midnight drone countdown, the midnight finale, and the test clock
+      updateMidnight(dt);
+
       // Automatic show choreographer (mostly aerial shells, with a 20-rocket barrage every ~5th cycle)
+      // Around midnight it thins out during the countdown, goes quiet for the last
+      // seconds, and stands aside while the midnight finale runs.
+      const showMode = midnightShowMode();
       if (state.autoShow) {
         autoTimer -= dt;
-        if (autoTimer <= 0) {
+        if (autoTimer <= 0 && (showMode === 'hush' || showMode === 'finale')) {
+          autoTimer = 0.5;
+        } else if (autoTimer <= 0 && showMode === 'thin') {
+          fireVolley(Math.max(1, Math.round(state.burstCount * 0.4)));
+          autoTimer = 4.2 + Math.random() * 1.6;
+        } else if (autoTimer <= 0) {
           autoCycle++;
           if (autoCycle % 5 === 0) {
             launchRocketBarrage(20);
