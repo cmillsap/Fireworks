@@ -11,9 +11,11 @@ on New Year's Eve a swarm of drones counts down to the new year.
 
 **[See it running →](https://cmillsap.github.io/Fireworks/)**
 
-![Fireworks bursting over a lake at blue hour, with their reflections breaking into streaks on the rippling water and three launch barges in the middle distance](screenshot.jpg)
+![The July 4th show: big white, gold and pink peonies bursting at blue hour over a lakeside town with a church steeple, water tower, Ferris wheel and marina, their reflections breaking into glints on the rippling water around three launch barges](screenshot.jpg)
 
-![The New Year's Eve show: gold and white shells over a lit city skyline at midnight, with the moon's path glittering across the lake](screenshot-nye.jpg)
+![The New Year's Eve show: a Saturn-ring shell, gold palms and white and green peonies over a lit city skyline at midnight, with the Ferris wheel, the bridge and the moon's path glittering across the lake](screenshot-nye.jpg)
+
+![The midnight drone show: drones spell "2027!" in rainbow colours above the city as the midnight finale bursts below them, a star shell, ring shells and peonies, with the year reflected in the lake](screenshot-midnight.jpg)
 
 The page generates everything you see in code when it loads. There are no model
 files, no image textures and no sound files. The sky, the clouds, the hills, the
