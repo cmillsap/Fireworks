@@ -6,6 +6,8 @@ overhead and catch the light from each burst, and every burst makes its own soun
 crack and a boom, followed by an echo off the far shore. You can switch between a **July 4th**
 show at blue hour over a small lakeside town and a **New Year's Eve** show at midnight,
 with a moon and a city skyline. You can also click anywhere in the sky to launch a shell there.
+Now and then a salute goes off: a blinding flash and a bang you feel. And at midnight
+on New Year's Eve a swarm of drones counts down to the new year.
 
 **[See it running →](https://cmillsap.github.io/Fireworks/)**
 
@@ -42,7 +44,7 @@ water, the clouds and the bloom are all per-pixel effects, so a big window on a 
 integrated GPU will struggle during a grand finale.
 
 Browsers don't allow sound until you interact with the page, so the show starts
-silent. Click anywhere, or press a key, to turn the audio on.
+silent. Click anywhere, or press `Space`, `B` or `S`, to turn the audio on.
 
 ---
 
@@ -73,7 +75,8 @@ The control panel has:
   rocket barrage every fifth time.
 - **Reports** (sound on/off) and **Report Volume**.
 - **Reduce Flash:** softens the sky flash from salutes to about a third, with a gentler
-  rise and fall, and turns off the salute camera shake. It starts on if your system is set to reduce motion.
+  rise and fall, and turns off the salute camera shake. It starts on if your system is
+  set to reduce motion.
 
 ---
 
@@ -184,17 +187,18 @@ quick spit of white sparks and a ball of pale smoke, and nothing else. For an in
 the whole sky lights up cold white, brightest around the burst, and so do the clouds,
 the lake, the smoke haze and the shoreline. Its report is the loudest sound in the show
 (see [Sound](#sound)), and when it arrives the view takes a sharp jolt and a quick,
-fading tremble, a few pixels' worth, as if the pressure wave hit the camera. About 1 shell in 50 is a salute, and 1 in 10 in the Grand Finale.
-`SALUTE_CHANCE` and `FINALE_SALUTE_CHANCE` set these odds; salutes are rolled before
-rare shells.
+fading tremble, a few pixels' worth, as if the pressure wave hit the camera. About
+1 shell in 50 is a salute, and 1 in 10 in the Grand Finale. `SALUTE_CHANCE` and
+`FINALE_SALUTE_CHANCE` set these odds; salutes are rolled before rare shells.
 
 The other colours come from two palettes. July 4th uses reds, whites, blues and warm golds; New
 Year's Eve uses champagne gold, platinum, icy cyan and violet.
 
 **Rocket barrages** are a separate kind of firework: about 20 sky rockets launched
 almost together in a fan across all three barges. Each has a long streaming tail and
-ends in a crisp salute and a small starburst. The **Grand Finale** opens with a
-barrage, then fires three waves of shells, each bigger than the last.
+ends in a crisp white flash, usually a sharp report, and a small starburst. The
+**Grand Finale** opens with a barrage, then fires three waves of shells, each bigger
+than the last.
 
 #### The midnight drone show
 
@@ -212,7 +216,8 @@ the drones. Then the **midnight finale** goes up: about half a minute of fire th
 opens with salutes and a wall of shells across the sky (launched 1.5 seconds early so
 they burst on the stroke of midnight), builds through sustained volleys and rocket
 barrages, and ends with three walls back to back and a string of salutes. The auto
-show picks up again afterwards.
+show picks up again afterwards. The finale only fires if the page is open within five
+seconds after midnight; open it later and you'll see the year but not the finale.
 
 **How the drones draw.** Each string is drawn in bold Arial into an offscreen canvas
 and sampled on a hexagonal grid; each lit sample becomes a drone position. When the
@@ -431,8 +436,9 @@ before you hear it. That's about a third of the real speed-of-sound delay.
 
 **Placement.** Each sound is panned left or right according to where the burst is
 relative to the camera. It also arrives a little after the flash, and further-away
-bursts arrive later. (The delay is shortened and capped, not real speed of sound,
-so it stays responsive.)
+bursts arrive later. For regular shells the delay is shortened and capped at about a
+third of a second, not real speed of sound, so it stays responsive; salutes use the
+longer delay described above.
 
 **The lake echo.** All of the sounds go through a convolution reverb. Its impulse
 response is generated at startup: a 2.8-second decaying stereo noise tail, with an
@@ -446,8 +452,8 @@ across the stereo field.
 Its output is trimmed by about 6 dB to leave headroom for salutes. Salutes skip that
 compressor and go through their own limiter, so they land about 8 dB louder than
 the biggest 16" shell (momentary, K-weighted; about 13 dB unweighted), with peaks two
-to three times higher. A
-final limiter on the output catches the moment a salute lands in the middle of a finale.
+to three times higher. A final limiter on the output catches the moment a salute lands
+in the middle of a finale.
 
 ---
 
