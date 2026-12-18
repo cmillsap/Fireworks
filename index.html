@@ -634,6 +634,12 @@
           <span>Reports</span>
         </div>
       </div>
+      <div class="toggle-row">
+        <div class="switch-label" id="reduce-flash-row" title="Soften the sky flash from salutes">
+          <div class="toggle-switch" id="reduce-flash-toggle"></div>
+          <span>Reduce Flash</span>
+        </div>
+      </div>
 
       <div class="control-group">
         <div class="slider-row">
@@ -652,7 +658,7 @@
 
       <div class="hint-footer">
         <span>Click sky to launch · Drag to orbit</span>
-        <span><kbd>Space</kbd> volley · <kbd>B</kbd> barrage</span>
+        <span><kbd>Space</kbd> volley · <kbd>B</kbd> barrage · <kbd>S</kbd> salute</span>
       </div>
     </div>
   </div>
@@ -680,6 +686,8 @@
       soundEnabled: true,
       volume: 0.8,
       audioUnlocked: false,
+      // Soften salute sky flashes; on by default for anyone whose system asks for less motion
+      reduceFlash: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       activeBursts: 0,
       reportEnergy: 0,
     };
@@ -722,6 +730,19 @@
     // Chance that a picture bursts facing the viewer; otherwise it points any which way
     const PICTURE_FACING_CHANCE = 0.5;
     const RARE_KINDS = [...Object.keys(RARE_COLORS), ...Object.keys(PICTURE_PALETTES)];
+
+    // Salutes: flash-powder shells fired for their bang. A blinding point, a flash across
+    // the whole sky and the loudest report of the show. Rolled before the rare shells.
+    const SALUTE_CHANCE = 1 / 50;
+    const FINALE_SALUTE_CHANCE = 1 / 10;
+    // The bang arrives this many seconds per scene unit after the flash: 0.5-1 s across
+    // the lake. That's about a third of the true speed-of-sound delay, so it reads as
+    // flash-then-bang without the wait dragging.
+    const SALUTE_SOUND_DELAY_PER_UNIT = 0.0055;
+    const saluteSoundDelay = (distance) =>
+      Math.min(1.1, Math.max(0.3, distance * SALUTE_SOUND_DELAY_PER_UNIT));
+    // How much of the sky flash and glare is left with Reduce Flash on
+    const SALUTE_REDUCED_FLASH = 0.3;
 
     const PALETTES = {
       july4: [
@@ -787,8 +808,34 @@
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.enabled ? this.volume : 0.0001;
 
-        this.compressor.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
+        // Headroom trim on the show bus. The compressor adds its own make-up gain, which
+        // put the biggest shells within ~2 dB of full scale and left nothing for salutes
+        // to be louder with. This sits the regular show ~6 dB lower so they have room.
+        const showTrim = this.ctx.createGain();
+        showTrim.gain.value = 0.5;
+        this.compressor.connect(showTrim);
+        showTrim.connect(this.masterGain);
+
+        // Salutes skip the show compressor, which would squash them back down to a regular
+        // shell's level, and go through their own limiter so they land clearly louder.
+        this.saluteLimiter = this.ctx.createDynamicsCompressor();
+        this.saluteLimiter.threshold.value = -3;
+        this.saluteLimiter.knee.value = 0;
+        this.saluteLimiter.ratio.value = 20;
+        this.saluteLimiter.attack.value = 0.003;   // slow enough not to chew up 30 Hz waves
+        this.saluteLimiter.release.value = 0.18;
+        this.saluteLimiter.connect(this.masterGain);
+
+        // Last-ditch output limiter: a salute landing in the middle of a finale sums both
+        // buses, so catch any peak that would clip. Untouched at ordinary levels.
+        this.outputLimiter = this.ctx.createDynamicsCompressor();
+        this.outputLimiter.threshold.value = -1;
+        this.outputLimiter.knee.value = 0;
+        this.outputLimiter.ratio.value = 20;
+        this.outputLimiter.attack.value = 0.0005;
+        this.outputLimiter.release.value = 0.12;
+        this.masterGain.connect(this.outputLimiter);
+        this.outputLimiter.connect(this.ctx.destination);
 
         // Lake & distant shoreline acoustic echo (stereo impulse response)
         this.reverb = this.ctx.createConvolver();
@@ -807,6 +854,7 @@
         // Pre-bake reusable white & brown noise buffers
         this.noiseBuffer = this.createNoiseBuffer(2.5, 'white');
         this.brownNoiseBuffer = this.createNoiseBuffer(2.5, 'brown');
+        this.nWaveBuffer = this.createNWaveBuffer(0.03);
 
         if (this.ctx.state === 'suspended') {
           this.ctx.resume();
@@ -830,6 +878,23 @@
               data[i] = w;
             }
           }
+        }
+        return buf;
+      }
+
+      // The pressure signature of a blast wave: an instant jump to full overpressure, a
+      // straight fall through to an underpressure, then a snap back to rest. Its length
+      // sets its pitch: a few milliseconds is the crack you'd hear up close; from across
+      // the lake a big salute's is tens of milliseconds, a low thud.
+      createNWaveBuffer(durationSec) {
+        const sr = this.ctx.sampleRate;
+        const len = Math.max(8, Math.floor(sr * durationSec));
+        const buf = this.ctx.createBuffer(2, len + 4, sr);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = buf.getChannelData(ch);
+          data[0] = 0.5;                       // one-sample rise softens the aliasing edge
+          for (let i = 1; i < len; i++) data[i] = 1 - (2 * i) / len;
+          data[len] = -0.5;                    // and the same on the way back to zero
         }
         return buf;
       }
@@ -1008,6 +1073,167 @@
         } else if (type === 'willow' || type === 'palm') {
           this.scheduleSparkleHiss(now + 0.08, pan, sizeNorm);
         }
+      }
+
+      // Salute report: a big flash-powder charge heard from across the lake. The distance
+      // has stripped away most of the crack, so it's a deep, concussive thud you feel in
+      // your chest more than hear: a long, low blast wave, a falling sub-bass pressure
+      // pulse and a heavy boom with only a dull edge on top. Then low echoes off the
+      // shore and hills and a long rolling rumble. It has its own limiter, not the compressor.
+      playSalute({ pan = 0, sizeNorm = 0.5, distance = 130 } = {}) {
+        const delay = saluteSoundDelay(distance);
+        setTimeout(() => {
+          state.reportEnergy = 1.0;
+        }, delay * 1000);
+
+        if (!this.isReady()) return;
+
+        const ctx = this.ctx;
+        const t0 = ctx.currentTime + delay;
+        const power = 0.85 + sizeNorm * 0.3;
+        const clampPan = (p) => Math.max(-0.92, Math.min(0.92, p));
+
+        if (!this.saluteDriveCurve) {
+          // Soft saturation: gives the sub-bass harmonics in the 50-150 Hz range, so small
+          // speakers that can't play 30 Hz still carry the weight of the thump
+          const n = 1024;
+          this.saluteDriveCurve = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            const x = (i / (n - 1)) * 2 - 1;
+            this.saluteDriveCurve[i] = Math.tanh(2.6 * x) / Math.tanh(2.6);
+          }
+        }
+
+        // The direct bang. Low frequencies barely localise, so it's panned only gently.
+        // The echoes and reverb take their feed from here.
+        const bang = ctx.createGain();
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = clampPan(pan * 0.6);
+        bang.connect(panner);
+        panner.connect(this.saluteLimiter);
+
+        // Layer 1: the blast wave. Its length sets its pitch; bigger shells are longer, lower
+        const nwave = ctx.createBufferSource();
+        nwave.buffer = this.nWaveBuffer;
+        nwave.playbackRate.value = 1.15 - sizeNorm * 0.35;
+        const nwaveLP = ctx.createBiquadFilter();
+        nwaveLP.type = 'lowpass';
+        nwaveLP.frequency.value = 900;
+        nwaveLP.Q.value = 0.7;
+        const nwaveGain = ctx.createGain();
+        nwaveGain.gain.value = 1.8 * power;
+        nwave.connect(nwaveLP);
+        nwaveLP.connect(nwaveGain);
+        nwaveGain.connect(bang);
+        nwave.start(t0);
+
+        // Layer 2: the pressure pulse, the part you feel. A sine falling from ~50 to ~25 Hz,
+        // driven into the soft saturation above
+        const sub = ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(52 - sizeNorm * 8, t0);
+        sub.frequency.exponentialRampToValueAtTime(24, t0 + 0.4);
+        const subDrive = ctx.createGain();
+        subDrive.gain.setValueAtTime(0.0001, t0);
+        subDrive.gain.linearRampToValueAtTime(1.6 * power, t0 + 0.006);
+        subDrive.gain.exponentialRampToValueAtTime(0.001, t0 + 0.75 + sizeNorm * 0.25);
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = this.saluteDriveCurve;
+        shaper.oversample = '4x';
+        const subOut = ctx.createGain();
+        subOut.gain.value = 1.1;
+        sub.connect(subDrive);
+        subDrive.connect(shaper);
+        shaper.connect(subOut);
+        subOut.connect(bang);
+        sub.start(t0);
+        sub.stop(t0 + 1.1);
+
+        // Layer 3: the boom. Heavy low noise that hits at once and sinks over a second
+        const boom = ctx.createBufferSource();
+        boom.buffer = this.brownNoiseBuffer;
+        const boomLP = ctx.createBiquadFilter();
+        boomLP.type = 'lowpass';
+        boomLP.Q.value = 0.9;
+        boomLP.frequency.setValueAtTime(520, t0);
+        boomLP.frequency.exponentialRampToValueAtTime(60, t0 + 0.7);
+        const boomGain = ctx.createGain();
+        boomGain.gain.setValueAtTime(0.0001, t0);
+        boomGain.gain.linearRampToValueAtTime(2.2 * power, t0 + 0.004);
+        boomGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.95 + sizeNorm * 0.3);
+        boom.connect(boomLP);
+        boomLP.connect(boomGain);
+        boomGain.connect(bang);
+        boom.start(t0, Math.random() * 1.0, 1.4);
+
+        // Layer 4: a dull edge, just enough that the onset lands as a hit and not a swell
+        const edge = ctx.createBufferSource();
+        edge.buffer = this.noiseBuffer;
+        const edgeBP = ctx.createBiquadFilter();
+        edgeBP.type = 'bandpass';
+        edgeBP.frequency.value = 650;
+        edgeBP.Q.value = 0.9;
+        const edgeGain = ctx.createGain();
+        edgeGain.gain.setValueAtTime(0.0001, t0);
+        edgeGain.gain.linearRampToValueAtTime(0.7 * power, t0 + 0.002);
+        edgeGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.06);
+        edge.connect(edgeBP);
+        edgeBP.connect(edgeGain);
+        edgeGain.connect(bang);
+        edge.start(t0, Math.random() * 2.0, 0.1);
+
+        // Layer 5: distinct echoes, each later one quieter, duller and from somewhere else:
+        // the water, the far shore and city, then the hills to either side
+        const echoes = [
+          { at: 0.18, gain: 0.50, cut: 700, pan: pan * 0.8 },
+          { at: 0.58, gain: 0.36, cut: 520, pan: -pan * 0.4 - 0.2 },
+          { at: 1.05, gain: 0.26, cut: 400, pan: -0.65 },
+          { at: 1.55, gain: 0.17, cut: 310, pan: 0.6 },
+          { at: 2.25, gain: 0.10, cut: 230, pan: 0.05 },
+        ];
+        for (const e of echoes) {
+          const d = ctx.createDelay(3);
+          d.delayTime.value = e.at * (0.9 + Math.random() * 0.2);
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = e.cut;
+          const g = ctx.createGain();
+          g.gain.value = e.gain;
+          const p = ctx.createStereoPanner();
+          p.pan.value = clampPan(e.pan);
+          bang.connect(d);
+          d.connect(lp);
+          lp.connect(g);
+          g.connect(p);
+          p.connect(this.saluteLimiter);
+        }
+
+        // Some of the bang into the shared lake reverb, to tie it in with the show
+        const wet = ctx.createGain();
+        wet.gain.value = 0.45;
+        bang.connect(wet);
+        wet.connect(this.reverbSend);
+
+        // Layer 6: the roll. Deep rumble that swells after the bang and rolls on for seconds
+        const roll = ctx.createBufferSource();
+        roll.buffer = this.brownNoiseBuffer;
+        roll.loop = true;
+        const rollLP = ctx.createBiquadFilter();
+        rollLP.type = 'lowpass';
+        rollLP.frequency.setValueAtTime(160, t0);
+        rollLP.frequency.exponentialRampToValueAtTime(40, t0 + 3.6);
+        const rollGain = ctx.createGain();
+        rollGain.gain.setValueAtTime(0.0001, t0 + 0.05);
+        rollGain.gain.linearRampToValueAtTime(0.85 * power, t0 + 0.4);
+        rollGain.gain.exponentialRampToValueAtTime(0.001, t0 + 4.2);
+        const rollPan = ctx.createStereoPanner();
+        rollPan.pan.value = clampPan(pan * 0.3);
+        roll.connect(rollLP);
+        rollLP.connect(rollGain);
+        rollGain.connect(rollPan);
+        rollPan.connect(this.saluteLimiter);
+        roll.start(t0, Math.random() * 2.0);
+        roll.stop(t0 + 4.3);
       }
 
       scheduleCrackles(startTime, pan, sizeNorm) {
@@ -1271,6 +1497,9 @@
       uModeMix: { value: 0 }, // 0 = July 4 Blue Hour, 1 = NYE Midnight
       uMoonDir: { value: new THREE.Vector3(0.28, 0.36, -0.89).normalize() },
       uSunsetDir: { value: new THREE.Vector3(-0.35, 0.06, -0.93).normalize() },
+      // Salute sky flash: strength (0 = none) and the direction of the burst
+      uFlash: { value: 0 },
+      uFlashDir: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
     };
 
     const skyGeo = new THREE.SphereGeometry(520, 48, 32);
@@ -1291,6 +1520,8 @@
         uniform float uModeMix;
         uniform vec3 uMoonDir;
         uniform vec3 uSunsetDir;
+        uniform float uFlash;
+        uniform vec3 uFlashDir;
         varying vec3 vWorldDir;
 
         // Simple 2D value noise for wispy clouds & faint night haze
@@ -1379,6 +1610,14 @@
           float mist = exp(-abs(dir.y) * 28.0);
           vec3 mistCol = mix(vec3(0.032, 0.027, 0.054), vec3(0.006, 0.011, 0.025), uModeMix);
           col = mix(col, mistCol, mist * 0.45);
+
+          // Salute flash: the whole sky lights up cold white for an instant, brightest
+          // around the burst and in the haze near the horizon
+          if (uFlash > 0.001) {
+            float fDot = max(dot(dir, uFlashDir), 0.0);
+            float spread = 0.05 + 0.04 * mist + 0.20 * pow(fDot, 6.0) + 0.45 * pow(fDot, 40.0);
+            col += vec3(0.80, 0.86, 1.0) * uFlash * spread;
+          }
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -3370,6 +3609,16 @@
       flashes.push({ sprite, mat, age: 0, duration, maxScale: scale });
     }
 
+    // Salute sky flash. Rises at once (or over ~0.1 s with Reduce Flash, which is gentler
+    // on the eyes) and then dies away; see the sky-flash step of the animation loop.
+    let skyFlash = 0;
+    let skyFlashTarget = 0;
+
+    function triggerSkyFlash(pos, strength) {
+      skyFlashTarget = Math.max(skyFlashTarget, skyFlash, strength);
+      skyUniforms.uFlashDir.value.copy(pos).sub(camera.position).normalize();
+    }
+
     function spawnSmoke(pos, color, scale = 16) {
       const mat = new THREE.SpriteMaterial({
         map: smokeTex,
@@ -3404,12 +3653,16 @@
       return toColors(pickOne(PALETTES[state.mode]));
     }
 
-    function pickShellKind(rareChance = RARE_CHANCE) {
+    function pickShellKind(rareChance = RARE_CHANCE, saluteChance = SALUTE_CHANCE) {
+      if (Math.random() < saluteChance) return 'salute';
       return pickOne(Math.random() < rareChance ? RARE_KINDS : SHELL_TYPES);
     }
 
-    // Turn a kind (regular type, rare colour or picture) into a burst type and palette
+    // Turn a kind (regular type, rare colour, picture or salute) into a burst type and palette
     function resolveShell(kind) {
+      if (kind === 'salute') {
+        return { type: 'salute', palette: toColors([0xeef3ff]), isRareColor: false, glow: 1 };
+      }
       if (RARE_COLORS[kind]) {
         const { stars, glow } = RARE_COLORS[kind];
         return { type: pickOne(RARE_COLOR_SHAPES), palette: toColors(stars), isRareColor: true, glow };
@@ -3431,10 +3684,14 @@
       shellInches = null,
       shellType = null,
       rareChance = RARE_CHANCE,
+      saluteChance = SALUTE_CHANCE,
       delay = 0,
     } = {}) {
       if (delay > 0) {
-        setTimeout(() => launchFirework({ targetPos, shellInches, shellType, rareChance, delay: 0 }), delay * 1000);
+        setTimeout(
+          () => launchFirework({ targetPos, shellInches, shellType, rareChance, saluteChance, delay: 0 }),
+          delay * 1000
+        );
         return;
       }
 
@@ -3483,7 +3740,7 @@
       const vz = (tz - startZ) / flightTime;
       const vy = (ty - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
 
-      const { type, palette, isRareColor, glow } = resolveShell(shellType || pickShellKind(rareChance));
+      const { type, palette, isRareColor, glow } = resolveShell(shellType || pickShellKind(rareChance, saluteChance));
 
       rockets.push({
         pos: new THREE.Vector3(startX, startY, startZ),
@@ -3671,7 +3928,76 @@
       }
     }
 
+    // A salute is fired for its bang: a blinding white point, a flash across the whole sky,
+    // a spit of white sparks gone in a blink and a ball of smoke. Nothing else.
+    function detonateSalute(r) {
+      const { pos, sizeNorm, scale } = r;
+      const dim = state.reduceFlash ? SALUTE_REDUCED_FLASH : 1;
+      const white = new THREE.Color(0.93, 0.96, 1.0);
+      const blueWhite = new THREE.Color(0.78, 0.86, 1.0);
+
+      // The point: white-hot and tiny, inside a wide glare that's gone in a third of a second
+      spawnFlash(pos, white, 9 + sizeNorm * 5, 0.16);
+      spawnFlash(pos, white, (48 + sizeNorm * 30) * (0.4 + 0.6 * dim), 0.3);
+      for (let i = 0; i < 6; i++) {
+        const dir = randomSphereDir();
+        spawnSpark({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: dir.x * 0.4, vy: dir.y * 0.4, vz: dir.z * 0.4,
+          c1: white, c2: blueWhite,
+          life: 0.14 + Math.random() * 0.08,
+          drag: 3.0,
+          gravity: 0,
+          size: 6.5 + sizeNorm * 3,
+          brightness: 6.0,
+          trailFade: 0.2,
+          flags: SPARK_HOLD,
+          sizeNorm,
+        });
+      }
+
+      // Spit of fast white sparks, burnt out almost before they've moved
+      const spitCount = 36 + Math.floor(sizeNorm * 24);
+      for (let i = 0; i < spitCount; i++) {
+        const dir = randomSphereDir();
+        const spd = (26 + Math.random() * 18) * scale;
+        spawnSpark({
+          x: pos.x, y: pos.y, z: pos.z,
+          vx: dir.x * spd, vy: dir.y * spd, vz: dir.z * spd,
+          c1: white, c2: blueWhite,
+          life: 0.1 + Math.random() * 0.16,
+          drag: 5.5,
+          gravity: 2.0,
+          size: 1.5 + sizeNorm * 0.6,
+          brightness: 3.6,
+          trailFade: 0.9,
+          sizeNorm,
+        });
+      }
+
+      // The sky and everything under it lights up: the sky dome, then the clouds, water,
+      // smoke haze and shoreline through a very strong burst light
+      triggerSkyFlash(pos, (0.9 + sizeNorm * 0.25) * dim);
+      assignBurstLight(pos, white, (850 + sizeNorm * 450) * dim, 0.4);
+      waterfront.onBurst(1.2);   // everyone on the shore jumps and grabs their phone
+
+      // Flash powder leaves a dense, pale ball of smoke where the shell was
+      const grey = new THREE.Color(0.62, 0.64, 0.68);
+      spawnSmoke(pos, grey, 18 + scale * 10);
+      spawnSmoke(pos.clone().add(new THREE.Vector3(1.5, 0.8, 0)), grey, 14 + scale * 8);
+      smokeHaze = Math.min(0.7, smokeHaze + 0.04);
+
+      const dist = pos.distanceTo(camera.position);
+      audio.playSalute({ pan: computeStereoPan(pos.x, pos.z), sizeNorm, distance: dist });
+      // The pressure wave arrives with the sound and jolts the view
+      setTimeout(() => triggerCameraShake(0.005 + sizeNorm * 0.004), saluteSoundDelay(dist) * 1000);
+    }
+
     function detonateRocket(r) {
+      if (r.type === 'salute') {
+        detonateSalute(r);
+        return;
+      }
       const pos = r.pos;
       const { scale, sizeNorm, type, palette, glow } = r;
       const c1 = palette[0];
@@ -4074,12 +4400,17 @@
     }
 
     // Trigger a volley of N bursts (the user's configured Number of Bursts)
-    function fireVolley(count = state.burstCount, spreadSec = null, rareChance = RARE_CHANCE) {
+    function fireVolley(
+      count = state.burstCount,
+      spreadSec = null,
+      rareChance = RARE_CHANCE,
+      saluteChance = SALUTE_CHANCE
+    ) {
       const n = Math.max(1, Math.min(20, Math.round(count)));
       const totalSpread = spreadSec !== null ? spreadSec : Math.min(2.4, 0.28 + n * 0.11);
       for (let i = 0; i < n; i++) {
         const delay = n === 1 ? 0 : (i / (n - 1)) * totalSpread * (0.75 + Math.random() * 0.35);
-        launchFirework({ delay, rareChance });
+        launchFirework({ delay, rareChance, saluteChance });
       }
     }
 
@@ -4090,8 +4421,8 @@
       const wave3 = Math.max(8, Math.min(18, Math.round(state.burstCount * 1.6)));
 
       launchRocketBarrage(20);
-      setTimeout(() => fireVolley(wave1, 1.3, FINALE_RARE_CHANCE), 1100);
-      setTimeout(() => fireVolley(wave2, 1.3, FINALE_RARE_CHANCE), 2600);
+      setTimeout(() => fireVolley(wave1, 1.3, FINALE_RARE_CHANCE, FINALE_SALUTE_CHANCE), 1100);
+      setTimeout(() => fireVolley(wave2, 1.3, FINALE_RARE_CHANCE, FINALE_SALUTE_CHANCE), 2600);
       setTimeout(() => {
         for (let i = 0; i < wave3; i++) {
           const x = -54 + (i / Math.max(1, wave3 - 1)) * 108 + (Math.random() - 0.5) * 8;
@@ -4099,10 +4430,13 @@
           const z = -42 - Math.random() * 34;
           const bigSize = Math.max(state.minSize, state.maxSize - Math.random() * 2.5);
           const regularType = i % 3 === 0 ? 'willow' : (i % 3 === 1 ? 'chrysanthemum' : 'crackle');
+          let shellType = regularType;
+          if (Math.random() < FINALE_SALUTE_CHANCE) shellType = 'salute';
+          else if (Math.random() < FINALE_RARE_CHANCE) shellType = pickOne(RARE_KINDS);
           launchFirework({
             targetPos: new THREE.Vector3(x, y, z),
             shellInches: bigSize,
-            shellType: Math.random() < FINALE_RARE_CHANCE ? pickOne(RARE_KINDS) : regularType,
+            shellType,
             delay: Math.random() * 0.55,
           });
         }
@@ -4238,6 +4572,13 @@
       audio.setEnabled(state.soundEnabled);
     });
 
+    const reduceFlashToggle = document.getElementById('reduce-flash-toggle');
+    reduceFlashToggle.classList.toggle('on', state.reduceFlash);
+    document.getElementById('reduce-flash-row').addEventListener('click', () => {
+      state.reduceFlash = !state.reduceFlash;
+      reduceFlashToggle.classList.toggle('on', state.reduceFlash);
+    });
+
     document.getElementById('fire-volley-btn').addEventListener('click', () => {
       unlockAudio();
       fireVolley(state.burstCount);
@@ -4280,6 +4621,9 @@
       } else if (e.key === 'b' || e.key === 'B') {
         unlockAudio();
         launchRocketBarrage(20);
+      } else if (e.key === 's' || e.key === 'S') {
+        unlockAudio();
+        launchFirework({ shellType: 'salute' });
       } else if (e.key === 'h' || e.key === 'H') {
         togglePanelBtn.click();
       } else if (e.key === 'm' || e.key === 'M') {
@@ -4336,6 +4680,19 @@
         THREE.MathUtils.lerp(0.68, 0.25, m)
       );
       hemiLight.intensity = THREE.MathUtils.lerp(0.75, 0.38, m);
+
+      // Salute sky flash: jump (or with Reduce Flash, ramp) to the peak, then die away
+      if (skyFlashTarget > 0) {
+        skyFlash = state.reduceFlash
+          ? skyFlash + (skyFlashTarget - skyFlash) * Math.min(1, dt * 18)
+          : skyFlashTarget;
+        if (skyFlash >= skyFlashTarget * 0.95) skyFlashTarget = 0;
+      } else {
+        skyFlash *= Math.exp(-dt / (state.reduceFlash ? 0.22 : 0.1));
+        if (skyFlash < 0.002) skyFlash = 0;
+      }
+      skyUniforms.uFlash.value = skyFlash;
+      hemiLight.intensity += skyFlash * 2.2;   // and the land under that sky
 
       shoreline.hillMat.color.setRGB(
         THREE.MathUtils.lerp(0.016, 0.005, m),
@@ -4687,6 +5044,42 @@
       }
     }
 
+    // Salute concussion: when the pressure wave arrives, the view takes a sharp jolt and
+    // then a quick, fading tremble. It's a small rotation (a few pixels), applied only
+    // while the frame is drawn, so the orbit controls and sound panning never see it.
+    // Off with Reduce Flash.
+    let shakeAge = Infinity;
+    let shakeAmp = 0;
+    let shakeSeed = 0;
+    const shakeSavedQuat = new THREE.Quaternion();
+    const shakeQuat = new THREE.Quaternion();
+    const shakeEuler = new THREE.Euler();
+
+    function triggerCameraShake(amplitude) {
+      if (state.reduceFlash) return;
+      // A second salute landing during a shake restarts it, never weaker
+      const remaining = shakeAge < 1 ? shakeAmp * Math.exp(-shakeAge / 0.16) : 0;
+      shakeAmp = Math.max(amplitude, remaining);
+      shakeAge = 0;
+      shakeSeed = Math.random() * 100;
+    }
+
+    function applyCameraShake() {
+      if (shakeAge > 0.9) return false;
+      const t = shakeAge;
+      const env = shakeAmp * Math.exp(-t / 0.16);
+      const TAU = Math.PI * 2;
+      // The jolt: a single fast kick, peaking ~25 ms in
+      const kick = shakeAmp * 2.72 * (t / 0.025) * Math.exp(-t / 0.025);
+      const pitch = -kick + env * (0.7 * Math.sin(TAU * 14 * t + shakeSeed) + 0.3 * Math.sin(TAU * 23 * t + shakeSeed * 2));
+      const yaw = env * 0.6 * Math.sin(TAU * 17 * t + shakeSeed * 3);
+      const roll = env * 0.35 * Math.sin(TAU * 11 * t + shakeSeed * 5);
+      shakeSavedQuat.copy(camera.quaternion);
+      camera.quaternion.multiply(shakeQuat.setFromEuler(shakeEuler.set(pitch, yaw, roll)));
+      camera.updateMatrixWorld();
+      return true;
+    }
+
     function renderFrame() {
       controls.update();
 
@@ -4705,13 +5098,19 @@
       // Pass 2: Render full scene with reflective rippling lake + selective HDR bloom
       waterMesh.visible = true;
       hazeMesh.visible = true;
+      const shaking = applyCameraShake();
       composer.render();
+      if (shaking) {
+        camera.quaternion.copy(shakeSavedQuat);
+        camera.updateMatrixWorld();
+      }
     }
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       updateSimulation(dt);
+      shakeAge += dt;
       renderFrame();
     }
 

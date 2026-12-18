@@ -55,6 +55,7 @@ silent. Click anywhere, or press a key, to turn the audio on.
 | **scroll** | zoom in and out |
 | **`Space`** | launch a volley |
 | **`B`** | rocket barrage (20 rockets) |
+| **`S`** | fire a salute |
 | **`H`** | show/hide the control panel |
 | **`M`** | sound on/off |
 
@@ -69,6 +70,8 @@ The control panel has:
 - **Auto Display:** a built-in show that fires a volley every few seconds and a
   rocket barrage every fifth time.
 - **Reports** (sound on/off) and **Report Volume**.
+- **Reduce Flash:** softens the sky flash from salutes to about a third, with a gentler
+  rise and fall, and turns off the salute camera shake. It starts on if your system is set to reduce motion.
 
 ---
 
@@ -173,6 +176,15 @@ the trouble with real blue stars.
 About 1 shell in 15 is a rare one, meaning a picture or a rare colour, in both shows.
 In the Grand Finale it's 1 in 5. `RARE_CHANCE`, `FINALE_RARE_CHANCE` and
 `PICTURE_FACING_CHANCE` in the code set these odds.
+
+**Salutes** are fired for their bang. A salute bursts as a blinding white point with a
+quick spit of white sparks and a ball of pale smoke, and nothing else. For an instant
+the whole sky lights up cold white, brightest around the burst, and so do the clouds,
+the lake, the smoke haze and the shoreline. Its report is the loudest sound in the show
+(see [Sound](#sound)), and when it arrives the view takes a sharp jolt and a quick,
+fading tremble, a few pixels' worth, as if the pressure wave hit the camera. About 1 shell in 50 is a salute, and 1 in 10 in the Grand Finale.
+`SALUTE_CHANCE` and `FINALE_SALUTE_CHANCE` set these odds; salutes are rolled before
+rare shells.
 
 The other colours come from two palettes. July 4th uses reds, whites, blues and warm golds; New
 Year's Eve uses champagne gold, platinum, icy cyan and violet.
@@ -360,6 +372,27 @@ Every sound is synthesised when it plays, using the Web Audio API.
 
 How loud and deep each one is depends on the shell size.
 
+**Salutes** have a sound of their own, not a louder version of the regular report. A big
+salute heard from across a lake is a deep, concussive thud, felt in the chest as much
+as heard: distance strips most of the crack away. So nearly all of its energy is below
+150 Hz:
+
+- **Blast wave:** an N-wave, an instant jump to full pressure, a straight fall to
+  underpressure and a snap back. Its length sets its pitch. This one is about 30 ms
+  (longer for bigger shells), which makes a low thud; a few milliseconds would be a crack.
+- **Pressure pulse:** a sine falling from about 50 Hz to 25 Hz, the part you feel. It's
+  softly saturated, which adds harmonics at 50–150 Hz so laptop and phone speakers that
+  can't play 30 Hz still carry the weight.
+- **Boom:** heavy low-passed brown noise that hits at once and sinks over about a second.
+- **Edge:** a brief, dull burst around 650 Hz, just enough that the onset lands as a hit.
+- **Echoes:** five separate, low slapbacks off the water, the far shore and the hills to
+  either side. Each one arrives later, quieter and duller, and from a different
+  direction.
+- **Roll:** a deep rumble that swells after the bang and rolls on for about four seconds.
+
+The bang arrives 0.5–1 seconds after the flash, depending on distance, so you see it
+before you hear it. That's about a third of the real speed-of-sound delay.
+
 **Placement.** Each sound is panned left or right according to where the burst is
 relative to the camera. It also arrives a little after the flash, and further-away
 bursts arrive later. (The delay is shortened and capped, not real speed of sound,
@@ -373,31 +406,36 @@ early slapback that imitates the sound bouncing off the water.
 propellant. Rocket barrages make a rising, whistling roar, with each rocket panned
 across the stereo field.
 
-**Mixing.** A compressor on the master output keeps a 20-shell finale from clipping.
+**Mixing.** A compressor on the show's output keeps a 20-shell finale from clipping.
+Its output is trimmed by about 6 dB to leave headroom for salutes. Salutes skip that
+compressor and go through their own limiter, so they land about 8 dB louder than
+the biggest 16" shell (momentary, K-weighted; about 13 dB unweighted), with peaks two
+to three times higher. A
+final limiter on the output catches the moment a salute lands in the middle of a finale.
 
 ---
 
 ## Finding your way around the code
 
-`index.html` is about 4,700 lines: CSS and the control panel markup at the top, then
+`index.html` is about 5,000 lines: CSS and the control panel markup at the top, then
 one module script divided into sections by banner comments.
 
 | Section | Line | What's in it |
 |---|---|---|
-| Configuration & state | 670 | Show settings, shell types, rare colours, pictures, the two colour palettes |
-| Audio engine | 752 | The Web Audio synth: reports, crackles, launches, rocket whooshes, lake reverb |
-| Scene & renderer | 1132 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
-| Sky | 1267 | Sky gradient, sunset afterglow, moon |
-| Stars | 1391 | The twinkling starfield |
-| Clouds | 1483 | The lit, drifting cloud layer |
-| Shoreline | 1627 | The layered hills along the far shore |
-| Waterfront & barges | 1712 | Merged city and town buildings, the window shader, landmarks, bridge and train, Ferris wheel, marina, traffic, aircraft, crowd flashes, cabin lights, the launch barges |
-| **Water** | 2687 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
-| Smoke haze | 3047 | The low smoke layer over the water |
-| Particle engine | 3126 | Spark arrays, head and trail rendering, flashes, smoke puffs |
-| Shells & rockets | 3396 | Launch ballistics, all the burst types, picture shells, barrages, volleys, finale |
-| Click to launch | 4113 | Turning a click into a burst position |
-| UI | 4146 | Panel bindings, mode switching, keyboard shortcuts |
+| Configuration & state | 676 | Show settings, shell types, rare colours, pictures, the two colour palettes |
+| Audio engine | 771 | The Web Audio synth: reports, salutes, crackles, launches, rocket whooshes, lake reverb |
+| Scene & renderer | 1326 | Camera, orbit controls, bloom and the brightness clamp, reflection target, burst-light pool |
+| Sky | 1461 | Sky gradient, sunset afterglow, moon, salute sky flash |
+| Stars | 1598 | The twinkling starfield |
+| Clouds | 1690 | The lit, drifting cloud layer |
+| Shoreline | 1834 | The layered hills along the far shore |
+| Waterfront & barges | 1919 | Merged city and town buildings, the window shader, landmarks, bridge and train, Ferris wheel, marina, traffic, aircraft, crowd flashes, cabin lights, the launch barges |
+| **Water** | 2894 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
+| Smoke haze | 3254 | The low smoke layer over the water |
+| Particle engine | 3333 | Spark arrays, head and trail rendering, flashes, smoke puffs |
+| Shells & rockets | 3613 | Launch ballistics, all the burst types, picture shells, salutes, barrages, volleys, finale |
+| Click to launch | 4413 | Turning a click into a burst position |
+| UI | 4446 | Panel bindings, mode switching, keyboard shortcuts |
 | Loop | 4293 | Per-frame simulation, auto show, the two-pass render |
 
 The water shader is the most rewarding place to experiment. Its comments point out
