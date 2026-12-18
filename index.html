@@ -1624,8 +1624,17 @@
     scene.add(cloudMesh);
 
     // =========================================================================
-    // DISTANT SHORELINE, TREELINE HILLS, NYE SKYLINE & FLOATING BARGES
+    // DISTANT SHORELINE & TREELINE HILLS
     // =========================================================================
+    // Rolling forested hills + jagged pine treeline silhouettes (t = 0..1 along the ridge arc)
+    function shoreHillHeight(t) {
+      return 3.8 +
+        Math.sin(t * Math.PI) * 7.2 +
+        Math.sin(t * 17.0 + 0.4) * 3.1 +
+        Math.sin(t * 43.0 + 1.7) * 1.5 +
+        Math.abs(Math.sin(t * 165.0)) * 1.35;
+    }
+
     // Layered rolling lakeside hills surrounding the far shore
     function createShorelineRing() {
       const group = new THREE.Group();
@@ -1644,13 +1653,7 @@
         const x = Math.cos(angle) * radius;
         const z = -Math.sin(angle) * radius + 14;
 
-        // Rolling forested hills + jagged pine treeline silhouettes
-        const hill =
-          3.8 +
-          Math.sin(t * Math.PI) * 7.2 +
-          Math.sin(t * 17.0 + 0.4) * 3.1 +
-          Math.sin(t * 43.0 + 1.7) * 1.5 +
-          Math.abs(Math.sin(t * 165.0)) * 1.35;
+        const hill = shoreHillHeight(t);
 
         verts.push(x, -0.4, z);
         uvs.push(t, 0);
@@ -1705,89 +1708,220 @@
     const shoreline = createShorelineRing();
     scene.add(shoreline.group);
 
-    // Distant lakeside waterfront skyline (clustered downtown core tapering organically into hills for NYE)
-    const skylineGroup = new THREE.Group();
-    const buildingMat = new THREE.MeshStandardMaterial({
-      color: 0x03060f,
-      roughness: 0.85,
-      metalness: 0.12,
-      transparent: true,
-      opacity: 0.0,
-    });
-    const buildingCount = 52;
-    const windowPositions = [];
-    const windowColors = [];
-    const windowPhases = [];
+    // =========================================================================
+    // WATERFRONT: NYE CITY SKYLINE, JULY 4 SMALL TOWN, BRIDGE, FERRIS WHEEL,
+    // MARINA, MOVING TRAFFIC, AIRCRAFT & CROWD CAMERA FLASHES
+    // =========================================================================
+    // Every far-shore building sits on an arc centred on (0, 14), like the hills.
+    const SHORE_CZ = 14;
+    const CITY_A0 = Math.PI * 0.22;          // right end of the city arc
+    const CITY_A1 = Math.PI * 0.78;          // left end
+    const cityAngle = (t) => CITY_A0 + t * (CITY_A1 - CITY_A0);
+    const arcX = (a, r) => Math.cos(a) * r;
+    const arcZ = (a, r) => -Math.sin(a) * r + SHORE_CZ;
+    // River mouth crossed by the bridge (no front or mid row buildings in it)
+    const GAP_T0 = 0.13, GAP_T1 = 0.25;
+    const GAP_A0 = cityAngle(GAP_T0), GAP_A1 = cityAngle(GAP_T1);
+    const FLOOR_H = 1.35;                    // one storey, in world units
 
-    for (let i = 0; i < buildingCount; i++) {
-      const t = (i + Math.random() * 0.45) / buildingCount;
-      const angle = Math.PI * 0.22 + t * Math.PI * 0.56;
-      const dist = 186 + (Math.random() - 0.5) * 14;
-      const bx = Math.cos(angle) * dist;
-      const bz = -Math.sin(angle) * dist + 14;
+    // Seeded RNG: the skyline is a composed, repeatable picture on every load
+    function mulberry32(seed) {
+      return function () {
+        seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
 
-      // Natural skyline envelope: twin clusters tapering gracefully to low waterfront buildings
-      const c1 = Math.exp(-Math.pow((t - 0.46) * 4.2, 2));
-      const c2 = Math.exp(-Math.pow((t - 0.68) * 5.5, 2)) * 0.72;
-      const envelope = Math.max(c1, c2);
+    // Window styles understood by the facade shader
+    const WIN_HOME = 0, WIN_OFFICE = 1, WIN_SHOP = 2, WIN_NONE = 3, WIN_FLOOD = 4;
 
-      const bw = 3.2 + Math.random() * 4.4;
-      const bh = 2.6 + envelope * (6.8 + Math.random() * 9.5) + Math.random() * 2.4;
-      const bd = 3.6 + Math.random() * 4.0;
-
-      const bGeo = new THREE.BoxGeometry(bw, bh, bd);
-      const bMesh = new THREE.Mesh(bGeo, buildingMat);
-      bMesh.position.set(bx, bh * 0.5 - 0.2, bz);
-      bMesh.lookAt(0, bh * 0.5 - 0.2, 40);
-      skylineGroup.add(bMesh);
-
-      // Populate lit windows on the lake-facing facade
-      const rows = Math.floor(bh / 1.45);
-      const cols = Math.floor(bw / 1.25);
-      const dirToLake = new THREE.Vector3(-bx, 0, 40 - bz).normalize();
-      const right = new THREE.Vector3(-dirToLake.z, 0, dirToLake.x);
-      for (let r = 1; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (Math.random() > 0.48) continue;
-          const u = ((c + 0.5) / cols - 0.5) * (bw * 0.76);
-          const wy = r * 1.38 + 0.55;
-          const wx = bx + right.x * u + dirToLake.x * (bd * 0.52);
-          const wz = bz + right.z * u + dirToLake.z * (bd * 0.52);
-          windowPositions.push(wx, wy, wz);
-          const warm = Math.random();
-          if (warm < 0.68) windowColors.push(1.0, 0.80, 0.44);
-          else if (warm < 0.90) windowColors.push(0.95, 0.95, 1.0);
-          else windowColors.push(0.56, 0.82, 1.0);
-          windowPhases.push(Math.random() * Math.PI * 2);
+    // Builds one merged mesh of many boxes. Each vertex carries:
+    //   aFac = (column, storey, faceId)  facade grid coords (faceId 0 = no windows)
+    //   aBld = (seed, haze, style, litFraction)
+    class FacadeBuilder {
+      constructor() {
+        this.pos = []; this.nrm = []; this.fac = []; this.bld = []; this.idx = [];
+      }
+      _vert(p, n, base, yaw, fac, bld) {
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        this.pos.push(base.x + p[0] * c + p[2] * s, base.y + p[1], base.z - p[0] * s + p[2] * c);
+        this.nrm.push(n[0] * c + n[2] * s, n[1], -n[0] * s + n[2] * c);
+        this.fac.push(fac[0], fac[1], fac[2]);
+        this.bld.push(bld[0], bld[1], bld[2], bld[3]);
+      }
+      _quad(corners, n, base, yaw, facs, bld) {
+        const o = this.pos.length / 3;
+        for (let i = 0; i < 4; i++) this._vert(corners[i], n, base, yaw, facs[i], bld);
+        this.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+      }
+      // Box with its base centre at `base`, local +z facing the lake after `yaw`.
+      // `storey0` is the storey index of the box's floor so tiers keep the grid.
+      box(base, yaw, w, h, d, opts = {}) {
+        const { seed = 0, haze = 0, style = WIN_NONE, lit = 0, storey0 = 0, y0 = 0 } = opts;
+        const bld = [seed, haze, style, lit];
+        const x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2, ya = y0, yb = y0 + h;
+        const s0 = storey0, s1 = storey0 + h / FLOOR_H;
+        const win = style === WIN_NONE ? 0 : 1;
+        const cw = Math.max(1, Math.round(w / 1.25)), cd = Math.max(1, Math.round(d / 1.25));
+        // Front (+z), back (-z), right (+x), left (-x): columns run left to right
+        this._quad([[x0, ya, z1], [x1, ya, z1], [x1, yb, z1], [x0, yb, z1]], [0, 0, 1], base, yaw,
+          [[0, s0, win], [cw, s0, win], [cw, s1, win], [0, s1, win]], bld);
+        this._quad([[x1, ya, z0], [x0, ya, z0], [x0, yb, z0], [x1, yb, z0]], [0, 0, -1], base, yaw,
+          [[0, s0, 2 * win], [cw, s0, 2 * win], [cw, s1, 2 * win], [0, s1, 2 * win]], bld);
+        this._quad([[x1, ya, z1], [x1, ya, z0], [x1, yb, z0], [x1, yb, z1]], [1, 0, 0], base, yaw,
+          [[0, s0, 3 * win], [cd, s0, 3 * win], [cd, s1, 3 * win], [0, s1, 3 * win]], bld);
+        this._quad([[x0, ya, z0], [x0, ya, z1], [x0, yb, z1], [x0, yb, z0]], [-1, 0, 0], base, yaw,
+          [[0, s0, 4 * win], [cd, s0, 4 * win], [cd, s1, 4 * win], [0, s1, 4 * win]], bld);
+        const roof = [0, 0, 0];
+        this._quad([[x0, yb, z1], [x1, yb, z1], [x1, yb, z0], [x0, yb, z0]], [0, 1, 0], base, yaw,
+          [roof, roof, roof, roof], bld);
+      }
+      // Any three.js geometry (cylinder, cone...) as an un-windowed detail
+      geometry(geo, base, yaw, y0 = 0, opts = {}) {
+        const { seed = 0, haze = 0, style = WIN_NONE } = opts;
+        const g = geo.index ? geo.toNonIndexed() : geo;
+        const p = g.attributes.position.array, n = g.attributes.normal.array;
+        const bld = [seed, haze, style, 0];
+        const o = this.pos.length / 3;
+        for (let i = 0; i < p.length; i += 3) {
+          this._vert([p[i], p[i + 1] + y0, p[i + 2]], [n[i], n[i + 1], n[i + 2]], base, yaw,
+            [0, (p[i + 1] + y0) / FLOOR_H, 0], bld);
+          this.idx.push(o + i / 3);
         }
+        geo.dispose();
+        if (g !== geo) g.dispose();
+      }
+      // Gabled house roof: a triangular prism along local x
+      gable(base, yaw, w, d, rise, y0, opts = {}) {
+        const { seed = 0, haze = 0 } = opts;
+        const bld = [seed, haze, WIN_NONE, 0];
+        const x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2, yr = y0 + rise;
+        const f = [0, 0, 0], q = [f, f, f, f];
+        const slope = Math.hypot(rise, d / 2);
+        const nf = [0, (d / 2) / slope, rise / slope], nb = [0, (d / 2) / slope, -rise / slope];
+        this._quad([[x0, y0, z1], [x1, y0, z1], [x1, yr, 0], [x0, yr, 0]], nf, base, yaw, q, bld);
+        this._quad([[x1, y0, z0], [x0, y0, z0], [x0, yr, 0], [x1, yr, 0]], nb, base, yaw, q, bld);
+        // Gable ends as degenerate quads (triangles)
+        this._quad([[x1, y0, z1], [x1, y0, z0], [x1, yr, 0], [x1, yr, 0]], [1, 0, 0], base, yaw, q, bld);
+        this._quad([[x0, y0, z0], [x0, y0, z1], [x0, yr, 0], [x0, yr, 0]], [-1, 0, 0], base, yaw, q, bld);
+      }
+      build() {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+        geo.setAttribute('aFac', new THREE.Float32BufferAttribute(this.fac, 3));
+        geo.setAttribute('aBld', new THREE.Float32BufferAttribute(this.bld, 4));
+        geo.setIndex(this.idx);
+        geo.computeBoundingSphere();
+        return geo;
       }
     }
-    // Add warm waterfront promenade lights right along the harbor waterline
-    for (let i = 0; i < 64; i++) {
-      const t = i / 63;
-      const angle = Math.PI * 0.20 + t * Math.PI * 0.60;
-      const dist = 178 + (Math.random() - 0.5) * 3;
-      windowPositions.push(Math.cos(angle) * dist, 0.65, -Math.sin(angle) * dist + 14);
-      windowColors.push(1.0, 0.76, 0.40);
-      windowPhases.push(Math.random() * Math.PI * 2);
-    }
-    scene.add(skylineGroup);
 
-    // Distant lakeside cabin / dock lights (July 4) + NYE waterfront city windows
-    const cabinPositions = [];
-    const cabinColors = [];
-    const cabinPhases = [];
-    for (let i = 0; i < 65; i++) {
-      const t = 0.08 + Math.random() * 0.84;
-      const angle = Math.PI * 0.08 + t * Math.PI * 0.84;
-      const dist = 204 + (Math.random() - 0.5) * 8;
-      cabinPositions.push(Math.cos(angle) * dist, 0.8 + Math.random() * 2.4, -Math.sin(angle) * dist + 14);
-      const c = Math.random() < 0.8 ? [1.0, 0.76, 0.44] : [1.0, 0.54, 0.34];
-      cabinColors.push(...c);
-      cabinPhases.push(Math.random() * Math.PI * 2);
+    // MeshStandardMaterial (so burst flashes still light the facades) plus procedural
+    // windows: whole lit floors in offices, scattered homes, bright shop fronts, a few
+    // lights that switch on or off over time, and distance haze per building layer.
+    function createFacadeMaterial(color, hazeColor, windowGain) {
+      const uniforms = {
+        uTime: { value: 0 },
+        uWindowGain: { value: windowGain },
+        uHazeColor: { value: new THREE.Color(hazeColor) },
+      };
+      const mat = new THREE.MeshStandardMaterial({
+        color, roughness: 0.84, metalness: 0.1, transparent: true, opacity: 0,
+      });
+      mat.userData.uniforms = uniforms;
+      mat.customProgramCacheKey = () => 'facade-windows-v1';
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            attribute vec3 aFac;
+            attribute vec4 aBld;
+            varying vec3 vFac;
+            varying vec4 vBld;`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vFac = aFac;
+            vBld = aBld;`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>
+            uniform float uTime;
+            uniform float uWindowGain;
+            uniform vec3 uHazeColor;
+            varying vec3 vFac;
+            varying vec4 vBld;
+            float wHash(vec2 p) {
+              vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+              p3 += dot(p3, p3.yzx + 33.33);
+              return fract((p3.x + p3.y) * p3.z);
+            }
+            vec3 facadeWindows() {
+              float style = vBld.z;
+              float face = vFac.z;
+              if (style > 3.5) {
+                // Floodlit landmark (church steeple, water tank): warm wash fading upward
+                return vec3(0.55, 0.42, 0.26) * 0.10 * (1.0 - smoothstep(0.0, 9.0, vFac.y) * 0.6);
+              }
+              if (face < 0.5 || style > 2.5) return vec3(0.0);
+              vec2 g = vFac.xy;
+              vec2 id = floor(g);
+              vec2 f = fract(g);
+              float seed = vBld.x * 17.31 + face * 5.17;
+              float lit = vBld.w;
+              float h1 = wHash(id + vec2(seed, seed * 0.37));
+              float h2 = wHash(id.yx * 1.7 + vec2(seed * 1.9, 3.1));
+              float floorH = wHash(vec2(id.y * 0.73 + seed, seed * 2.3));
+
+              // A few windows per facade are "active" and switch every 20-80 s
+              float isActive = step(0.94, h2);
+              float period = 20.0 + 60.0 * fract(h1 * 7.3);
+              float epoch = floor(uTime / period + h2 * 13.0);
+              float roll = mix(h1, wHash(vec2(h1 * 91.7, epoch)), isActive);
+
+              vec2 pane;
+              float on;
+              vec3 tint;
+              if (style > 1.5) {
+                // Shop: wide bright ground-floor window, sparse homes above
+                bool ground = id.y < 0.5;
+                pane = ground ? vec2(0.86, 0.66) : vec2(0.5, 0.5);
+                on = ground ? step(0.12, h2) : step(roll, lit * 0.6);
+                tint = ground ? vec3(1.0, 0.74, 0.42) * 1.25 : vec3(1.0, 0.70, 0.38);
+              } else if (style > 0.5) {
+                // Office: lit floors read as bands, dark floors keep a few late workers
+                pane = vec2(0.80, 0.58);
+                float floorOn = step(floorH, lit * 0.8);
+                on = step(roll, mix(0.05, 0.72, floorOn));
+                if (id.y < 0.5) on = 1.0;                         // lobby
+                tint = mix(vec3(0.70, 0.84, 1.0), vec3(0.95, 0.93, 0.85), step(0.55, floorH));
+              } else {
+                // Homes: scattered warm windows, the odd cool TV glow
+                pane = vec2(0.52, 0.52);
+                on = step(roll, lit);
+                tint = mix(vec3(1.0, 0.68, 0.36), vec3(1.0, 0.86, 0.66), step(0.6, h2));
+                if (h2 > 0.965) tint = vec3(0.45, 0.62, 1.0) * (0.8 + 0.2 * sin(uTime * 9.0 + h1 * 40.0));
+              }
+
+              // Antialiased pane: fade the grid toward its average coverage when tiny
+              vec2 fw = max(fwidth(g), vec2(1e-4));
+              vec2 d = abs(f - 0.5);
+              vec2 m2 = 1.0 - smoothstep(pane * 0.5 - fw * 0.5, pane * 0.5 + fw * 0.5, d);
+              float mask = mix(m2.x * m2.y, pane.x * pane.y, smoothstep(0.35, 0.9, max(fw.x, fw.y)));
+              float bright = 0.55 + 0.45 * fract(h1 * 3.7);
+              return tint * on * mask * bright;
+            }`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            totalEmissiveRadiance += facadeWindows() * uWindowGain;`)
+          .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uHazeColor, vBld.y);`);
+      };
+      return mat;
     }
 
-    function createShoreLights(positions, colors, phases, baseSize) {
+    // Glowing point lights: promenade lamps, cabins, wheel bulbs, beacons...
+    // blink 0 = gentle flicker, 1 = slow aviation pulse, 2 = steady
+    function createShoreLights(positions, colors, phases, baseSize, blink = 0) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -1801,6 +1935,7 @@
           uOpacity: { value: 1 },
           uSize: { value: baseSize * Math.min(window.devicePixelRatio, 2) },
         },
+        defines: { BLINK: blink },
         vertexShader: /* glsl */ `
           attribute vec3 color;
           attribute float aPhase;
@@ -1812,7 +1947,13 @@
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             gl_Position = projectionMatrix * mv;
             vColor = color;
-            vFlicker = 0.84 + 0.16 * sin(uTime * 1.4 + aPhase * 5.0);
+            #if BLINK == 1
+              vFlicker = pow(0.5 + 0.5 * sin(uTime * 2.6 + aPhase), 6.0) * 1.6;
+            #elif BLINK == 2
+              vFlicker = 1.0;
+            #else
+              vFlicker = 0.84 + 0.16 * sin(uTime * 1.4 + aPhase * 5.0);
+            #endif
             gl_PointSize = uSize * (220.0 / max(1.0, -mv.z));
           }
         `,
@@ -1828,13 +1969,678 @@
           }
         `,
       });
-      return new THREE.Points(geo, mat);
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      return pts;
+    }
+
+    function createWaterfront() {
+      const rand = mulberry32(20261231);
+      const rr = (a, b) => a + rand() * (b - a);
+      const faceLake = (x, z) => Math.atan2(-x, 40 - z);   // yaw that turns +z toward the lake
+      const inGap = (t) => t > GAP_T0 && t < GAP_T1;
+
+      const city = new FacadeBuilder();
+      const town = new FacadeBuilder();
+      const cityGroup = new THREE.Group();
+      const townGroup = new THREE.Group();
+      const sharedGroup = new THREE.Group();       // in both modes
+      const beaconPos = [], beaconCol = [], beaconPh = [];
+      const crowns = [];
+
+      const addBeacon = (x, y, z) => {
+        beaconPos.push(x, y, z);
+        beaconCol.push(1.0, 0.16, 0.08);
+        beaconPh.push(rand() < 0.5 ? 0 : 2.4);     // two blink groups, like real obstruction lights
+      };
+
+      // ---- Rooftop clutter on ordinary buildings
+      function roofDetails(builder, x, z, yaw, w, d, top, haze, seed) {
+        const r = rand();
+        if (r < 0.16 && w > 3.2) {
+          // Water tower: tank on legs with a conical cap
+          const ox = rr(-w * 0.25, w * 0.25), oz = rr(-d * 0.2, d * 0.2);
+          const c = Math.cos(yaw), s = Math.sin(yaw);
+          const base = new THREE.Vector3(x + ox * c + oz * s, top, z - ox * s + oz * c);
+          for (const [lx, lz] of [[-0.45, -0.45], [0.45, -0.45], [0.45, 0.45], [-0.45, 0.45]]) {
+            builder.box(new THREE.Vector3(base.x + lx * c + lz * s, top, base.z - lx * s + lz * c),
+              yaw, 0.12, 1.1, 0.12, { haze, seed });
+          }
+          builder.geometry(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10), base, yaw, 1.75, { haze, seed });
+          builder.geometry(new THREE.ConeGeometry(0.82, 0.55, 10), base, yaw, 2.67, { haze, seed });
+        } else if (r < 0.30) {
+          // Plant room / stair bulkhead
+          builder.box(new THREE.Vector3(x, top, z), yaw, w * rr(0.3, 0.5), rr(0.6, 1.1), d * rr(0.3, 0.5), { haze, seed });
+        } else if (r < 0.40 && top > 10) {
+          // Radio mast with a red obstruction light
+          builder.box(new THREE.Vector3(x, top, z), yaw, 0.14, rr(2.5, 4.5), 0.14, { haze, seed });
+          addBeacon(x, top + 4.6, z);
+        }
+      }
+
+      // ---- An ordinary building, optionally with one setback tier
+      function building(builder, a, r, t, storeys, opts) {
+        const { w, d, haze, style, lit, setback = 0 } = opts;
+        const x = arcX(a, r), z = arcZ(a, r);
+        const yaw = faceLake(x, z);
+        const seed = rand() * 100;
+        const base = new THREE.Vector3(x, -0.2, z);
+        const h = storeys * FLOOR_H;
+        builder.box(base, yaw, w, h, d, { seed, haze, style, lit });
+        let top = h - 0.2, tw = w, td = d;
+        if (setback > 0) {
+          const s2 = setback;
+          tw = w * rr(0.6, 0.78); td = d * rr(0.6, 0.8);
+          builder.box(base, yaw, tw, s2 * FLOOR_H, td, { seed, haze, style, lit, storey0: storeys, y0: h });
+          top += s2 * FLOOR_H;
+        }
+        // Parapet lip so roofs aren't razor-flat
+        builder.box(new THREE.Vector3(x, top, z), yaw, tw * 1.02, 0.22, td * 1.02, { haze, seed });
+        roofDetails(builder, x, z, yaw, tw, td, top + 0.22, haze, seed);
+        return { x, z, yaw, top: top + 0.22 };
+      }
+
+      // ---- Skyline envelope: main downtown peak, a second cluster, tapering edges
+      const envelope = (t) => Math.max(
+        Math.exp(-Math.pow((t - 0.47) * 4.0, 2)),
+        Math.exp(-Math.pow((t - 0.68) * 5.2, 2)) * 0.75,
+        Math.exp(-Math.pow((t - 0.33) * 7.0, 2)) * 0.45
+      );
+
+      // FRONT ROW: low and mid-rise waterfront blocks, sharp and unhazed
+      for (let t = 0.01; t < 0.99; t += rr(0.012, 0.02)) {
+        if (inGap(t)) continue;
+        const e = envelope(t);
+        const storeys = Math.round(2 + e * rr(3, 8) + rand() * 2);
+        building(city, cityAngle(t), 183 + rr(-1.2, 1.6), t, storeys, {
+          w: rr(3.0, 5.5), d: rr(3.0, 5.0), haze: 0, style: rand() < 0.35 ? WIN_OFFICE : WIN_HOME,
+          lit: rr(0.25, 0.5), setback: 0,
+        });
+      }
+
+      // MID ROW: the downtown towers. Heavy-tailed heights so a few stand out.
+      for (let t = 0.04; t < 0.96; t += rr(0.016, 0.03)) {
+        if (inGap(t)) continue;
+        const e = envelope(t);
+        if (e < 0.08) continue;
+        const tall = Math.pow(rand(), 2.2);
+        const storeys = Math.round(5 + e * (6 + tall * 16));
+        building(city, cityAngle(t), 192 + rr(-2, 3), t, storeys, {
+          w: rr(3.4, 6.5), d: rr(3.4, 6.0), haze: 0.12, style: storeys > 9 ? WIN_OFFICE : WIN_HOME,
+          lit: rr(0.3, 0.6), setback: storeys > 14 && rand() < 0.55 ? Math.round(rr(2, 6)) : 0,
+        });
+      }
+
+      // BACK ROW: the city climbing the hillside, hazier and bluer with distance
+      for (let t = -0.08; t < 1.08; t += rr(0.007, 0.013)) {
+        const a = cityAngle(t);
+        const ringT = (a + 0.15) / (Math.PI + 0.30);
+        const climb = shoreHillHeight(ringT) * rr(0.35, 0.75);
+        const fade = Math.min(1, Math.min(t + 0.08, 1.08 - t) / 0.12);
+        if (rand() > 0.35 + 0.65 * fade) continue;
+        const storeys = Math.max(2, Math.round((climb + 1.5 + envelope(t) * rr(2, 7)) / FLOOR_H));
+        building(city, a, 201 + rr(-2, 2), t, storeys, {
+          w: rr(2.6, 4.6), d: rr(2.4, 4.0), haze: 0.32 + rr(0, 0.1), style: WIN_HOME,
+          lit: rr(0.22, 0.42) * fade,
+        });
+      }
+
+      // LANDMARKS
+      function landmark(t, r, tiers, opts = {}) {
+        const a = cityAngle(t);
+        const x = arcX(a, r), z = arcZ(a, r);
+        const yaw = faceLake(x, z);
+        const seed = rand() * 100;
+        let storey = 0, y = -0.2, w = 0, d = 0;
+        for (const [tw, td, ts] of tiers) {
+          w = tw; d = td;
+          city.box(new THREE.Vector3(x, -0.2, z), yaw, tw, ts * FLOOR_H, td,
+            { seed, haze: 0.08, style: WIN_OFFICE, lit: opts.lit ?? 0.7, storey0: storey, y0: y + 0.2 });
+          storey += ts; y += ts * FLOOR_H;
+        }
+        return { x, z, yaw, top: y, w, d };
+      }
+      // A: supertall with two setbacks, a lit glass crown and a spire
+      const lmA = landmark(0.47, 191, [[7.2, 7.2, 18], [5.8, 5.8, 8], [4.4, 4.4, 5]], { lit: 0.75 });
+      crowns.push({ x: lmA.x, z: lmA.z, yaw: lmA.yaw, y: lmA.top - 1.6, w: lmA.w + 0.12, d: lmA.d + 0.12, h: 1.3, cycle: true });
+      city.box(new THREE.Vector3(lmA.x, lmA.top, lmA.z), lmA.yaw, 1.6, 1.2, 1.6, { haze: 0.08 });
+      city.geometry(new THREE.CylinderGeometry(0.05, 0.22, 9.5, 6), new THREE.Vector3(lmA.x, lmA.top + 1.2, lmA.z), lmA.yaw, 4.75, { haze: 0.08 });
+      addBeacon(lmA.x, lmA.top + 10.9, lmA.z);
+      // B: stepped art-deco tower with a gold floodlit crown and a pyramid cap
+      const lmB = landmark(0.665, 193, [[6.6, 6.6, 14], [5.2, 5.2, 5], [3.8, 3.8, 3], [2.4, 2.4, 2]], { lit: 0.6 });
+      crowns.push({ x: lmB.x, z: lmB.z, yaw: lmB.yaw, y: lmB.top - 2 * FLOOR_H - 3 * FLOOR_H, w: 3.92, d: 3.92, h: 3 * FLOOR_H, gold: true });
+      city.geometry(new THREE.ConeGeometry(1.7, 2.6, 4), new THREE.Vector3(lmB.x, lmB.top, lmB.z), lmB.yaw + Math.PI / 4, 1.3, { haze: 0.08 });
+      addBeacon(lmB.x, lmB.top + 2.8, lmB.z);
+      // C: slender residential tower with an antenna
+      const lmC = landmark(0.335, 190, [[4.2, 4.2, 22]], { lit: 0.55 });
+      city.box(new THREE.Vector3(lmC.x, lmC.top, lmC.z), lmC.yaw, 0.18, 6.5, 0.18, { haze: 0.08 });
+      addBeacon(lmC.x, lmC.top + 6.6, lmC.z);
+      // D: broad office slab
+      const lmD = landmark(0.56, 195, [[9.5, 5.0, 17]], { lit: 0.65 });
+      roofDetails(city, lmD.x, lmD.z, lmD.yaw, 9.5, 5.0, lmD.top, 0.08, 1);
+      addBeacon(lmD.x, lmD.top + 0.5, lmD.z);
+
+      // ---- Suspension bridge across the river mouth
+      const BR_R = 181;
+      const bA = GAP_A0 - 0.016, bB = GAP_A1 + 0.016;
+      const P0 = new THREE.Vector3(arcX(bA, BR_R), 0, arcZ(bA, BR_R));
+      const P1 = new THREE.Vector3(arcX(bB, BR_R), 0, arcZ(bB, BR_R));
+      const span = P1.clone().sub(P0);
+      const bridgeLen = span.length();
+      const along = span.clone().normalize();
+      const bridgeYaw = Math.atan2(along.x, along.z) - Math.PI / 2;  // local +x runs P0 -> P1
+      const DECK_Y = 3.6, TOWER_H = 17.5;
+      const bridgePt = (s, y) => new THREE.Vector3(P0.x + span.x * s, y, P0.z + span.z * s);
+      const deckMid = bridgePt(0.5, DECK_Y - 0.3);
+      city.box(deckMid, bridgeYaw, bridgeLen, 0.6, 2.2, { haze: 0.04 });
+      const TOWER_S = [0.2, 0.8];
+      for (const s of TOWER_S) {
+        const tp = bridgePt(s, -0.2);
+        const c = Math.cos(bridgeYaw), sn = Math.sin(bridgeYaw);
+        for (const side of [-1.05, 1.05]) {
+          city.box(new THREE.Vector3(tp.x + side * sn, -0.2, tp.z + side * c), bridgeYaw, 0.55, TOWER_H, 0.55, { haze: 0.04 });
+        }
+        city.box(new THREE.Vector3(tp.x, TOWER_H - 1.6, tp.z), bridgeYaw, 0.5, 0.5, 2.7, { haze: 0.04 });
+        city.box(new THREE.Vector3(tp.x, TOWER_H * 0.55, tp.z), bridgeYaw, 0.45, 0.45, 2.7, { haze: 0.04 });
+        addBeacon(tp.x, TOWER_H + 0.4, tp.z);
+      }
+      // Main cable: anchor -> tower -> sagging main span -> tower -> anchor
+      const cableY = (s) => {
+        const [t0, t1] = TOWER_S;
+        if (s < t0) return THREE.MathUtils.lerp(DECK_Y + 0.4, TOWER_H - 0.2, Math.pow(s / t0, 1.4));
+        if (s > t1) return THREE.MathUtils.lerp(TOWER_H - 0.2, DECK_Y + 0.4, Math.pow((s - t1) / (1 - t1), 1 / 1.4));
+        const u = (s - t0) / (t1 - t0);
+        return TOWER_H - 0.2 - 4 * u * (1 - u) * (TOWER_H - DECK_Y - 1.4);
+      };
+      const cablePts = [], hangers = [], bridgeLightPos = [], bridgeLightCol = [], bridgeLightPh = [];
+      for (let i = 0; i <= 80; i++) {
+        const s = i / 80;
+        cablePts.push(bridgePt(s, cableY(s)));
+        if (i % 2 === 0) {
+          const p = bridgePt(s, cableY(s));
+          bridgeLightPos.push(p.x, p.y, p.z);
+          bridgeLightCol.push(0.95, 0.88, 0.70);
+          bridgeLightPh.push(rand() * 6.28);
+        }
+        if (i % 3 === 0 && s > 0.03 && s < 0.97) {
+          hangers.push(bridgePt(s, cableY(s)), bridgePt(s, DECK_Y));
+        }
+        if (i % 4 === 0) {
+          const p = bridgePt(s, DECK_Y + 0.15);
+          bridgeLightPos.push(p.x, p.y, p.z);
+          bridgeLightCol.push(1.0, 0.70, 0.36);
+          bridgeLightPh.push(rand() * 6.28);
+        }
+      }
+      const cableMat = new THREE.LineBasicMaterial({ color: 0x2a3550, transparent: true, opacity: 0 });
+      cityGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePts), cableMat));
+      cityGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(hangers), cableMat));
+      const bridgeLights = createShoreLights(bridgeLightPos, bridgeLightCol, bridgeLightPh, 2.6, 2);
+      cityGroup.add(bridgeLights);
+
+      // ---- Train crossing the bridge (shader-driven, one every ~38 s)
+      const TRAIN_CARS = 26;
+      const trainGeo = new THREE.BufferGeometry();
+      trainGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TRAIN_CARS * 3), 3));
+      trainGeo.setAttribute('aIdx', new THREE.Float32BufferAttribute(Float32Array.from({ length: TRAIN_CARS }, (_, i) => i), 1));
+      const trainMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 }, uOpacity: { value: 0 },
+          uP0: { value: new THREE.Vector3(P0.x, DECK_Y + 0.55, P0.z) },
+          uP1: { value: new THREE.Vector3(P1.x, DECK_Y + 0.55, P1.z) },
+          uSize: { value: 2.4 * Math.min(window.devicePixelRatio, 2) },
+        },
+        vertexShader: /* glsl */ `
+          attribute float aIdx;
+          uniform float uTime, uSize;
+          uniform vec3 uP0, uP1;
+          varying float vVis;
+          varying vec3 vColor;
+          void main() {
+            float cyc = mod(uTime + 9.0, 38.0);
+            float s = cyc * 0.075 - 0.4 - aIdx * 0.018;
+            vVis = step(0.0, s) * step(s, 1.0);
+            vec3 p = mix(uP0, uP1, s);
+            vColor = aIdx < 0.5 ? vec3(1.0, 0.95, 0.8) * 1.6 : vec3(0.95, 0.85, 0.6);
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = uSize * (220.0 / max(1.0, -mv.z));
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uOpacity;
+          varying float vVis;
+          varying vec3 vColor;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            if (r > 0.5 || vVis < 0.5) discard;
+            float glow = exp(-r * r * 14.0);
+            gl_FragColor = vec4(vColor * glow * 1.3, glow * uOpacity);
+          }
+        `,
+      });
+      const train = new THREE.Points(trainGeo, trainMat);
+      train.frustumCulled = false;
+      cityGroup.add(train);
+
+      // ---- Promenade lamps along the city waterfront (not across the river)
+      const promPos = [], promCol = [], promPh = [];
+      for (let i = 0; i < 72; i++) {
+        const t = i / 71;
+        if (inGap(t)) continue;
+        const a = cityAngle(t);
+        promPos.push(arcX(a, 178), 0.65, arcZ(a, 178));
+        promCol.push(1.0, 0.76, 0.40);
+        promPh.push(rand() * 6.28);
+      }
+      const promenade = createShoreLights(promPos, promCol, promPh, 3.6);
+      cityGroup.add(promenade);
+
+      // Crown light bands
+      const crownMeshes = crowns.map((c) => {
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(c.w, c.h, c.d),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+        );
+        m.position.set(c.x, c.y + c.h / 2, c.z);
+        m.rotation.y = c.yaw;
+        cityGroup.add(m);
+        return { mesh: m, ...c };
+      });
+
+      const cityBeacons = createShoreLights(beaconPos, beaconCol, beaconPh, 3.0, 1);
+      cityGroup.add(cityBeacons);
+
+      // =====================================================================
+      // JULY 4 SMALL TOWN: storefronts, houses, a church steeple, a water tower
+      // =====================================================================
+      const TOWN_T0 = 0.60, TOWN_T1 = 0.86;          // as fractions of the city arc
+      for (let t = TOWN_T0; t < TOWN_T1; t += rr(0.012, 0.018)) {
+        const storeys = rand() < 0.4 ? 3 : 2;
+        const a = cityAngle(t);
+        const x = arcX(a, 183.5), z = arcZ(a, 183.5);
+        const yaw = faceLake(x, z);
+        const w = rr(2.8, 4.2);
+        town.box(new THREE.Vector3(x, -0.2, z), yaw, w, storeys * FLOOR_H, rr(3, 4),
+          { seed: rand() * 100, style: WIN_SHOP, lit: 0.5 });
+        town.box(new THREE.Vector3(x, storeys * FLOOR_H - 0.2, z), yaw, w * 1.02, 0.35, 3.1, {});
+      }
+      for (let i = 0; i < 34; i++) {
+        const t = rr(TOWN_T0 - 0.06, TOWN_T1 + 0.06);
+        const r = rr(188, 199);
+        const a = cityAngle(t);
+        const x = arcX(a, r), z = arcZ(a, r);
+        const yaw = faceLake(x, z) + rr(-0.3, 0.3);
+        const w = rr(2.4, 3.6), d = rr(2.2, 3.0), h = (rand() < 0.5 ? 1 : 2) * FLOOR_H;
+        const haze = (r - 188) / 11 * 0.25;
+        town.box(new THREE.Vector3(x, -0.2, z), yaw, w, h, d, { seed: rand() * 100, haze, style: WIN_HOME, lit: 0.45 });
+        town.gable(new THREE.Vector3(x, 0, z), yaw, w * 1.08, d * 1.1, rr(0.9, 1.4), h - 0.2, { haze });
+      }
+      {
+        // Church: nave, square tower, tall pointed spire, floodlit
+        const a = cityAngle(0.715), x = arcX(a, 189), z = arcZ(a, 189);
+        const yaw = faceLake(x, z);
+        const base = new THREE.Vector3(x, -0.2, z);
+        town.box(base, yaw + Math.PI / 2, 7.0, 4.2, 3.6, { style: WIN_FLOOD });
+        town.gable(new THREE.Vector3(x, 0, z), yaw + Math.PI / 2, 7.2, 3.9, 2.0, 4.0, {});
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const tower = new THREE.Vector3(x + 2.0 * s, -0.2, z + 2.0 * c);
+        town.box(tower, yaw, 1.9, 9.5, 1.9, { style: WIN_FLOOD });
+        town.geometry(new THREE.ConeGeometry(1.25, 6.5, 4), tower, yaw + Math.PI / 4, 9.3 + 3.25, { style: WIN_FLOOD });
+      }
+      {
+        // Water tower on the hill behind town
+        const a = cityAngle(0.64), x = arcX(a, 197), z = arcZ(a, 197);
+        const yaw = faceLake(x, z);
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        for (const [lx, lz] of [[-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3]]) {
+          town.box(new THREE.Vector3(x + lx * c + lz * s, -0.2, z - lx * s + lz * c), yaw, 0.25, 10.5, 0.25, { haze: 0.1 });
+        }
+        const base = new THREE.Vector3(x, 0, z);
+        town.geometry(new THREE.CylinderGeometry(2.4, 2.4, 3.2, 14), base, yaw, 11.6, { haze: 0.1, style: WIN_FLOOD });
+        town.geometry(new THREE.ConeGeometry(2.55, 1.4, 14), base, yaw, 13.9, { haze: 0.1 });
+        town.geometry(new THREE.SphereGeometry(1.8, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), base, yaw, 10.1, { haze: 0.1 });
+      }
+      const townLightPos = [], townLightCol = [], townLightPh = [];
+      for (let t = TOWN_T0 - 0.02; t < TOWN_T1 + 0.02; t += 0.011) {
+        const a = cityAngle(t);
+        townLightPos.push(arcX(a, 179), 0.9, arcZ(a, 179));
+        townLightCol.push(1.0, 0.72, 0.38);
+        townLightPh.push(rand() * 6.28);
+      }
+      const townLights = createShoreLights(townLightPos, townLightCol, townLightPh, 3.4);
+      townGroup.add(townLights);
+
+      // Building meshes
+      const cityMat = createFacadeMaterial(0x03060f, new THREE.Color(0.030, 0.030, 0.048), 0.34);
+      const townMat = createFacadeMaterial(0x050811, new THREE.Color(0.060, 0.040, 0.070), 0.45);
+      const cityMesh = new THREE.Mesh(city.build(), cityMat);
+      const townMesh = new THREE.Mesh(town.build(), townMat);
+      cityGroup.add(cityMesh);
+      townGroup.add(townMesh);
+
+      // =====================================================================
+      // SHARED: Ferris wheel, marina, shore-road traffic, aircraft, crowd flashes
+      // =====================================================================
+      const structMat = new THREE.LineBasicMaterial({ color: 0x3a4560 });
+      const wheel = new THREE.Group();
+      {
+        const a = cityAngle(0.885), x = arcX(a, 175.5), z = arcZ(a, 175.5);
+        const R = 7.6, HUB = 9.4;
+        wheel.position.set(x, HUB, z);
+        wheel.lookAt(0, HUB, 60);
+        const spin = new THREE.Group();
+        wheel.add(spin);
+        const rim = [], spokes = [];
+        for (let i = 0; i <= 64; i++) {
+          const ang = (i / 64) * Math.PI * 2;
+          rim.push(new THREE.Vector3(Math.cos(ang) * R, Math.sin(ang) * R, 0));
+        }
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          spokes.push(new THREE.Vector3(0, 0, 0), new THREE.Vector3(Math.cos(ang) * R, Math.sin(ang) * R, 0));
+        }
+        spin.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(rim), structMat));
+        spin.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(spokes), structMat));
+        const wp = [], wc = [], wph = [];
+        const col = new THREE.Color();
+        for (let i = 0; i < 48; i++) {
+          const ang = (i / 48) * Math.PI * 2;
+          wp.push(Math.cos(ang) * R, Math.sin(ang) * R, 0);
+          col.setHSL(i / 48, 0.85, 0.6);
+          wc.push(col.r, col.g, col.b);
+          wph.push(i * 0.4);
+        }
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          wp.push(Math.cos(ang) * R * 0.55, Math.sin(ang) * R * 0.55, 0);
+          wc.push(1.0, 0.85, 0.6);
+          wph.push(i);
+        }
+        spin.add(createShoreLights(wp, wc, wph, 2.0, 2));
+        // A-frame legs
+        const legs = [];
+        for (const sz of [-1.4, 1.4]) {
+          legs.push(new THREE.Vector3(0, 0, sz * 0.3), new THREE.Vector3(-4.2, -HUB, sz));
+          legs.push(new THREE.Vector3(0, 0, sz * 0.3), new THREE.Vector3(4.2, -HUB, sz));
+        }
+        wheel.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(legs), structMat));
+        wheel.userData.spin = spin;
+      }
+      sharedGroup.add(wheel);
+
+      // Marina: hulls, masts with anchor lights, and a lit pier
+      const marina = new FacadeBuilder();
+      const mastPts = [], marPos = [], marCol = [], marPh = [];
+      for (let i = 0; i < 22; i++) {
+        const t = rr(0.36, 0.52);
+        const r = rr(168, 175);
+        const a = cityAngle(t);
+        const x = arcX(a, r), z = arcZ(a, r);
+        const yaw = faceLake(x, z) + Math.PI / 2 + rr(-0.2, 0.2);
+        marina.box(new THREE.Vector3(x, -0.1, z), yaw, rr(2.0, 3.2), 0.55, 0.9);
+        const mh = rr(3.5, 7.0);
+        mastPts.push(new THREE.Vector3(x, 0.4, z), new THREE.Vector3(x, mh, z));
+        marPos.push(x, mh + 0.1, z);
+        marCol.push(1.0, 0.97, 0.9);
+        marPh.push(rand() * 6.28);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = cityAngle(0.44), r = 177.5 - i * 1.7;
+        marPos.push(arcX(a, r), 0.9, arcZ(a, r));
+        marCol.push(1.0, 0.8, 0.5);
+        marPh.push(rand() * 6.28);
+      }
+      sharedGroup.add(new THREE.Mesh(marina.build(), new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.7 })));
+      sharedGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(mastPts),
+        new THREE.LineBasicMaterial({ color: 0x2c3448 })));
+      sharedGroup.add(createShoreLights(marPos, marCol, marPh, 1.8));
+
+      // Shore-road traffic: white headlights one way, red tail lights the other
+      const CARS = 60;
+      const carGeo = new THREE.BufferGeometry();
+      carGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(CARS * 3), 3));
+      const carData = [];
+      for (let i = 0; i < CARS; i++) {
+        const lane = i % 2;
+        carData.push(rand(), rr(0.008, 0.014), lane, rand());
+      }
+      carGeo.setAttribute('aCar', new THREE.Float32BufferAttribute(carData, 4));
+      const trafficMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uA0: { value: Math.PI * 0.16 }, uA1: { value: Math.PI * 0.84 },
+          uGap: { value: new THREE.Vector2(GAP_A0, GAP_A1) },
+          uGapMix: { value: 0 },
+          uSize: { value: 1.9 * Math.min(window.devicePixelRatio, 2) },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec4 aCar;   // phase, speed, lane, brightness seed
+          uniform float uTime, uA0, uA1, uGapMix, uSize;
+          uniform vec2 uGap;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            float s = fract(aCar.x + uTime * aCar.y);
+            bool east = aCar.z < 0.5;
+            float a = mix(uA0, uA1, east ? s : 1.0 - s);
+            float r = east ? 179.6 : 180.4;
+            vec3 p = vec3(cos(a) * r, 0.75, -sin(a) * r + 14.0);
+            vColor = east ? vec3(1.0, 0.93, 0.78) * 1.2 : vec3(1.0, 0.12, 0.06) * 1.3;
+            float edge = smoothstep(0.0, 0.05, s) * smoothstep(1.0, 0.95, s);
+            float inGap = smoothstep(uGap.x - 0.01, uGap.x, a) * (1.0 - smoothstep(uGap.y, uGap.y + 0.01, a));
+            vAlpha = edge * (1.0 - inGap * uGapMix) * (0.6 + 0.4 * aCar.w);
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = uSize * (220.0 / max(1.0, -mv.z));
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            if (r > 0.5) discard;
+            float glow = exp(-r * r * 14.0);
+            gl_FragColor = vec4(vColor * glow, glow * vAlpha);
+          }
+        `,
+      });
+      const traffic = new THREE.Points(carGeo, trafficMat);
+      traffic.frustumCulled = false;
+      sharedGroup.add(traffic);
+
+      // Aircraft crossing high and far: red/green wingtips and a double white strobe
+      const planeDefs = [
+        { y: 112, z: -230, dir: 1, speed: 6.0, offset: 0 },
+        { y: 92, z: -260, dir: -1, speed: 5.0, offset: 70 },
+      ];
+      const plPos = [], plData = [];
+      for (let i = 0; i < planeDefs.length; i++) {
+        for (let k = 0; k < 3; k++) {
+          plPos.push(0, 0, 0);
+          plData.push(i, k, 0, 0);
+        }
+      }
+      const planeGeo = new THREE.BufferGeometry();
+      planeGeo.setAttribute('position', new THREE.Float32BufferAttribute(plPos, 3));
+      planeGeo.setAttribute('aPlane', new THREE.Float32BufferAttribute(plData, 4));
+      const planeMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uDefs: { value: planeDefs.map((p) => new THREE.Vector4(p.y, p.z, p.dir * p.speed, p.offset)) },
+          uSize: { value: 2.6 * Math.min(window.devicePixelRatio, 2) },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec4 aPlane;   // plane index, light kind (0 red, 1 green, 2 strobe)
+          uniform float uTime, uSize;
+          uniform vec4 uDefs[2];
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vec4 d = uDefs[int(aPlane.x)];
+            float travel = mod(uTime * abs(d.z) + d.w * abs(d.z), 900.0) - 450.0;
+            float x = sign(d.z) * travel;
+            float kind = aPlane.y;
+            // Wingtips either side of the fuselage: left wing is away from the viewer when flying +x
+            float wing = (kind < 0.5 ? -1.0 : (kind < 1.5 ? 1.0 : 0.0)) * sign(d.z) * 1.4;
+            vec3 p = vec3(x, d.x, d.y + wing);
+            if (kind < 0.5) { vColor = vec3(1.0, 0.1, 0.06); vAlpha = 0.9; }
+            else if (kind < 1.5) { vColor = vec3(0.1, 1.0, 0.3); vAlpha = 0.9; }
+            else {
+              float ph = fract(uTime * 0.85 + aPlane.x * 0.37);
+              vColor = vec3(1.4);
+              vAlpha = step(ph, 0.05) + step(0.12, ph) * step(ph, 0.17);
+            }
+            vAlpha *= smoothstep(450.0, 380.0, abs(x));
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = uSize * (220.0 / max(1.0, -mv.z));
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            if (r > 0.5) discard;
+            float glow = exp(-r * r * 14.0);
+            gl_FragColor = vec4(vColor * glow, glow * vAlpha);
+          }
+        `,
+      });
+      const planes = new THREE.Points(planeGeo, planeMat);
+      planes.frustumCulled = false;
+      sharedGroup.add(planes);
+
+      // Crowd camera flashes along the shore, busier the bigger the show gets
+      const FLASHES = 320;
+      const flashPos = new Float32Array(FLASHES * 3).fill(-1000);
+      const flashStart = new Float32Array(FLASHES).fill(-100);
+      const flashGeo = new THREE.BufferGeometry();
+      flashGeo.setAttribute('position', new THREE.BufferAttribute(flashPos, 3).setUsage(THREE.DynamicDrawUsage));
+      flashGeo.setAttribute('aStart', new THREE.BufferAttribute(flashStart, 1).setUsage(THREE.DynamicDrawUsage));
+      const flashMat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uSize: { value: 2.2 * Math.min(window.devicePixelRatio, 2) } },
+        vertexShader: /* glsl */ `
+          attribute float aStart;
+          uniform float uTime, uSize;
+          varying float vAlpha;
+          void main() {
+            float age = uTime - aStart;
+            vAlpha = age < 0.0 ? 0.0 : exp(-age * 26.0);
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = uSize * (220.0 / max(1.0, -mv.z)) * (0.7 + 0.6 * vAlpha);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          varying float vAlpha;
+          void main() {
+            float r = length(gl_PointCoord - 0.5);
+            if (r > 0.5 || vAlpha < 0.01) discard;
+            float glow = exp(-r * r * 12.0);
+            gl_FragColor = vec4(vec3(1.0, 0.97, 0.92) * 2.2 * glow, glow * vAlpha);
+          }
+        `,
+      });
+      const flashPoints = new THREE.Points(flashGeo, flashMat);
+      flashPoints.frustumCulled = false;
+      sharedGroup.add(flashPoints);
+      let flashHead = 0, flashAcc = 0, excitement = 0;
+
+      const group = new THREE.Group();
+      group.add(cityGroup, townGroup, sharedGroup);
+
+      const crownColor = new THREE.Color();
+      return {
+        group,
+        // Each shell burst gets the crowd reaching for their phones
+        onBurst(sizeNorm) {
+          excitement = Math.min(6, excitement + 0.18 + sizeNorm * 0.45);
+        },
+        update(dt, time, m) {
+          const cityFade = THREE.MathUtils.smoothstep(m, 0.15, 0.95);
+          const townFade = 1 - THREE.MathUtils.smoothstep(m, 0.05, 0.85);
+          cityGroup.visible = cityFade > 0.01;
+          townGroup.visible = townFade > 0.01;
+
+          cityMat.opacity = cityFade;
+          cityMat.userData.uniforms.uTime.value = time;
+          townMat.opacity = townFade;
+          townMat.userData.uniforms.uTime.value = time;
+          cableMat.opacity = cityFade * 0.9;
+          for (const pts of [promenade, cityBeacons, bridgeLights]) {
+            pts.material.uniforms.uTime.value = time;
+            pts.material.uniforms.uOpacity.value = cityFade;
+          }
+          townLights.material.uniforms.uTime.value = time;
+          townLights.material.uniforms.uOpacity.value = townFade;
+          trainMat.uniforms.uTime.value = time;
+          trainMat.uniforms.uOpacity.value = cityFade;
+
+          for (const c of crownMeshes) {
+            if (c.cycle) crownColor.setHSL((time * 0.025) % 1, 0.75, 0.5).multiplyScalar(0.7);
+            else crownColor.setRGB(0.75, 0.5, 0.22);
+            c.mesh.material.color.copy(crownColor);
+            c.mesh.material.opacity = cityFade * 0.85;
+          }
+
+          wheel.userData.spin.rotation.z = -time * 0.09;
+          wheel.userData.spin.traverse((o) => {
+            if (o.material && o.material.uniforms) o.material.uniforms.uTime.value = time;
+          });
+          trafficMat.uniforms.uTime.value = time;
+          trafficMat.uniforms.uGapMix.value = cityFade;
+          planeMat.uniforms.uTime.value = time;
+          flashMat.uniforms.uTime.value = time;
+
+          // Crowd flashes: a trickle at rest, a storm during finales
+          excitement *= Math.exp(-dt * 0.7);
+          flashAcc += dt * (0.4 + excitement * 9.0);
+          let spawned = false;
+          while (flashAcc >= 1) {
+            flashAcc -= 1;
+            const a = THREE.MathUtils.lerp(Math.PI * 0.18, Math.PI * 0.82, Math.random());
+            const r = 176.6 + Math.random() * 1.2;
+            flashPos[flashHead * 3] = Math.cos(a) * r;
+            flashPos[flashHead * 3 + 1] = 0.7 + Math.random() * 0.5;
+            flashPos[flashHead * 3 + 2] = -Math.sin(a) * r + SHORE_CZ;
+            flashStart[flashHead] = time + Math.random() * dt;
+            flashHead = (flashHead + 1) % FLASHES;
+            spawned = true;
+          }
+          if (spawned) {
+            flashGeo.attributes.position.needsUpdate = true;
+            flashGeo.attributes.aStart.needsUpdate = true;
+          }
+        },
+      };
+    }
+
+    // Distant lakeside cabin / dock lights (all along the far shore)
+    const cabinPositions = [];
+    const cabinColors = [];
+    const cabinPhases = [];
+    for (let i = 0; i < 65; i++) {
+      const t = 0.08 + Math.random() * 0.84;
+      const angle = Math.PI * 0.08 + t * Math.PI * 0.84;
+      const dist = 204 + (Math.random() - 0.5) * 8;
+      cabinPositions.push(Math.cos(angle) * dist, 0.8 + Math.random() * 2.4, -Math.sin(angle) * dist + 14);
+      const c = Math.random() < 0.8 ? [1.0, 0.76, 0.44] : [1.0, 0.54, 0.34];
+      cabinColors.push(...c);
+      cabinPhases.push(Math.random() * Math.PI * 2);
     }
 
     const cabinLights = createShoreLights(cabinPositions, cabinColors, cabinPhases, 4.4);
-    const cityWindowLights = createShoreLights(windowPositions, windowColors, windowPhases, 3.6);
     scene.add(cabinLights);
-    scene.add(cityWindowLights);
+
+    const waterfront = createWaterfront();
+    scene.add(waterfront.group);
 
     // Floating Fireworks Launch Barges on the Lake
     const barges = [];
@@ -2881,6 +3687,7 @@
       const flashScale = 15 + scale * 16;
       spawnFlash(pos, c1, flashScale, 0.22 + sizeNorm * 0.12);
       assignBurstLight(pos, c1, 85 + sizeNorm * 160, 0.75 + sizeNorm * 0.55);
+      waterfront.onBurst(sizeNorm);
       spawnSmoke(pos, c1, 14 + scale * 12);
       smokeHaze = Math.min(0.7, smokeHaze + 0.02 + sizeNorm * 0.03);
 
@@ -3221,6 +4028,7 @@
 
       // Crisp titanium salute flash + occasional dynamic light
       spawnFlash(pos, c1, 12 + Math.random() * 5, 0.17);
+      waterfront.onBurst(0.15);
       if (Math.random() < 0.45) {
         assignBurstLight(pos, c1, 68, 0.45);
       }
@@ -3536,12 +4344,9 @@
       );
       shoreline.sideMat.color.copy(shoreline.hillMat.color).multiplyScalar(0.75);
 
-      buildingMat.opacity = THREE.MathUtils.smoothstep(m, 0.15, 0.95);
-      skylineGroup.visible = buildingMat.opacity > 0.01;
-      cityWindowLights.material.uniforms.uTime.value = elapsed;
-      cityWindowLights.material.uniforms.uOpacity.value = THREE.MathUtils.smoothstep(m, 0.2, 0.95);
       cabinLights.material.uniforms.uTime.value = elapsed;
       cabinLights.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(0.92, 0.35, m);
+      waterfront.update(dt, elapsed, m);
 
       // Gently bob floating launch barges on the lake waves
       for (const b of barges) {

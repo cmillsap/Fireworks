@@ -4,8 +4,8 @@ A fireworks show over a lake, in a browser. Shells launch from three barges and 
 over the water, which reflects them. The smoke hangs over the lake, clouds drift past
 overhead and catch the light from each burst, and every burst makes its own sound, a
 crack and a boom, followed by an echo off the far shore. You can switch between a **July 4th**
-show at blue hour and a **New Year's Eve** show at midnight, with a moon and a city
-skyline. You can also click anywhere in the sky to launch a shell there.
+show at blue hour over a small lakeside town and a **New Year's Eve** show at midnight,
+with a moon and a city skyline. You can also click anywhere in the sky to launch a shell there.
 
 **[See it running →](https://cmillsap.github.io/Fireworks/)**
 
@@ -224,6 +224,37 @@ sources:
   lights below.
 - **The fireworks:** each burst light lights the cloud base above it.
 
+### The far shore
+
+Everything on the far shore stands on an arc about 180 m away. The buildings are not
+separate objects: each mode's buildings are merged into one mesh, so the whole city is
+a single draw call. Every vertex carries its facade coordinates (which column and
+storey it is on) and a few numbers about its building: window style, how many windows
+are lit, and how hazy it is.
+
+- **Windows** are drawn by the building shader, not modelled. The facade is a grid of
+  cells, and a hash of each cell decides whether it is lit. Offices light whole floors
+  in cool white, so lit floors read as bands; homes have scattered warm windows and the
+  odd flickering blue TV; shops have one wide, bright ground-floor window. About one
+  window in sixteen switches on or off every 20–80 seconds. The material is still a
+  standard lit material, so a burst also lights the facades.
+- **The New Year's Eve city** has three rows. Low waterfront blocks sit in front,
+  downtown towers in the middle and a hazier, bluer row behind climbs the hillside.
+  Four landmark towers rise out of it: a supertall tower with setbacks, a colour-cycling
+  glass crown and a spire; a stepped art-deco tower with a gold crown; a slender tower
+  with an antenna; and a broad office slab. Roofs carry water tanks, plant rooms and
+  radio masts, and red obstruction lights pulse on the tallest tops. A suspension bridge
+  with lit cables crosses a river mouth, and a train crosses it every 38 seconds.
+- **The July 4th town** has storefronts along the water, gabled houses up the slope, a
+  floodlit church steeple and a water tower.
+- **In both modes** there's a Ferris wheel at the fair, a marina of masts with anchor
+  lights, headlights and tail lights moving along the shore road, aircraft crossing
+  far off with blinking wingtips and strobes, and the crowd's camera flashes along the
+  shore. Each burst adds to the crowd's excitement, so a grand finale sets off a
+  flurry of flashes.
+
+The layout uses a seeded random generator, so the skyline is the same on every visit.
+
 ### The water
 
 The lake is the most involved part of the page. It's a single plane with a custom
@@ -348,7 +379,7 @@ across the stereo field.
 
 ## Finding your way around the code
 
-`index.html` is about 3,900 lines: CSS and the control panel markup at the top, then
+`index.html` is about 4,700 lines: CSS and the control panel markup at the top, then
 one module script divided into sections by banner comments.
 
 | Section | Line | What's in it |
@@ -359,14 +390,15 @@ one module script divided into sections by banner comments.
 | Sky | 1267 | Sky gradient, sunset afterglow, moon |
 | Stars | 1391 | The twinkling starfield |
 | Clouds | 1483 | The lit, drifting cloud layer |
-| Shoreline & barges | 1627 | Hills, NYE skyline, cabin and city lights, the launch barges |
-| **Water** | 1881 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
-| Smoke haze | 2241 | The low smoke layer over the water |
-| Particle engine | 2320 | Spark arrays, head and trail rendering, flashes, smoke puffs |
-| Shells & rockets | 2590 | Launch ballistics, all the burst types, picture shells, barrages, volleys, finale |
-| Click to launch | 3305 | Turning a click into a burst position |
-| UI | 3338 | Panel bindings, mode switching, keyboard shortcuts |
-| Loop | 3485 | Per-frame simulation, auto show, the two-pass render |
+| Shoreline | 1627 | The layered hills along the far shore |
+| Waterfront & barges | 1712 | Merged city and town buildings, the window shader, landmarks, bridge and train, Ferris wheel, marina, traffic, aircraft, crowd flashes, cabin lights, the launch barges |
+| **Water** | 2687 | **The lake shader:** waves, wind, reflection streaks, Fresnel, ripples, foam |
+| Smoke haze | 3047 | The low smoke layer over the water |
+| Particle engine | 3126 | Spark arrays, head and trail rendering, flashes, smoke puffs |
+| Shells & rockets | 3396 | Launch ballistics, all the burst types, picture shells, barrages, volleys, finale |
+| Click to launch | 4113 | Turning a click into a burst position |
+| UI | 4146 | Panel bindings, mode switching, keyboard shortcuts |
+| Loop | 4293 | Per-frame simulation, auto show, the two-pass render |
 
 The water shader is the most rewarding place to experiment. Its comments point out
 the values that control how rough the water is, how long the reflection streaks are,
