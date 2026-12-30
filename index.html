@@ -33,6 +33,22 @@
       color: var(--text-main);
     }
 
+    :focus-visible {
+      outline: 2px solid #ffd982;
+      outline-offset: 2px;
+    }
+
+    /* Read by screen readers, never seen */
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     #canvas-container {
       position: fixed;
       inset: 0;
@@ -105,13 +121,14 @@
       color: #eef5ff;
       padding: 10px 18px;
       border-radius: 999px;
+      font-family: inherit;
       font-size: 0.82rem;
       display: flex;
       align-items: center;
       gap: 10px;
       cursor: pointer;
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 20px rgba(95, 165, 255, 0.16);
-      transition: opacity 0.35s ease, transform 0.35s ease, border-color 0.2s ease;
+      transition: opacity 0.35s ease, transform 0.35s ease, border-color 0.2s ease, visibility 0s;
     }
 
     #audio-banner:hover {
@@ -121,6 +138,8 @@
 
     #audio-banner.hidden {
       opacity: 0;
+      visibility: hidden;                  /* out of the tab order too */
+      transition-delay: 0s, 0s, 0s, 0.35s; /* once it has faded */
       pointer-events: none;
       transform: translateX(-50%) translateY(10px);
     }
@@ -288,7 +307,6 @@
       height: 5px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.14);
-      outline: none;
       cursor: pointer;
     }
 
@@ -407,8 +425,11 @@
       background: linear-gradient(135deg, rgba(235, 148, 54, 0.92), rgba(224, 76, 100, 0.92));
     }
 
+    .btn-row.barrage-row {
+      grid-template-columns: 1.6fr 1fr;
+    }
+
     .action-btn.barrage {
-      width: 100%;
       background: linear-gradient(135deg, rgba(168, 118, 36, 0.72), rgba(74, 104, 188, 0.72));
       border-color: rgba(248, 206, 122, 0.36);
     }
@@ -464,6 +485,10 @@
     }
 
     .switch-label {
+      background: none;
+      border: none;
+      border-radius: 6px;
+      font-family: inherit;
       font-size: 0.78rem;
       color: var(--text-main);
       display: flex;
@@ -578,41 +603,42 @@
   </script>
 </head>
 <body class="mode-july4">
-  <div id="canvas-container"></div>
+  <div id="canvas-container" role="img"></div>
+  <div id="sr-status" class="visually-hidden" role="status"></div>
 
   <div class="title-overlay">
     <h1>Lakefront Fireworks</h1>
     <div class="title-subtitle">
       <span class="mode-dot"></span>
       <span id="mode-caption">July 4th · Blue Hour</span>
-      <span>·</span>
-      <span id="stats-caption">0 active bursts</span>
+      <span aria-hidden="true">·</span>
+      <span id="stats-caption" aria-hidden="true">0 active bursts</span>
     </div>
   </div>
 
-  <div id="audio-banner" title="Click to enable firework reports and lake echo audio">
+  <button type="button" id="audio-banner" title="Click to enable firework reports and lake echo audio">
     <span class="pulse-ring"></span>
     <span>Click anywhere to enable firework sound reports</span>
-  </div>
+  </button>
 
   <div class="controls-wrapper">
-    <button id="toggle-panel-btn" class="panel-toggle-btn" aria-label="Toggle controls">
-      <span id="toggle-panel-icon">✕</span>
+    <button id="toggle-panel-btn" class="panel-toggle-btn" aria-expanded="true" aria-controls="control-panel">
+      <span id="toggle-panel-icon" aria-hidden="true">✕</span>
       <span id="toggle-panel-label">Controls</span>
     </button>
 
-    <div id="control-panel" class="control-panel">
+    <div id="control-panel" class="control-panel" role="region" aria-label="Show controls">
       <!-- Mode Selector -->
       <div>
         <div class="section-label">
-          <span>Display Setting</span>
+          <span id="mode-label">Display Setting</span>
         </div>
-        <div class="mode-switch">
-          <button class="mode-btn active" data-mode="july4">
+        <div class="mode-switch" role="group" aria-labelledby="mode-label">
+          <button class="mode-btn active" data-mode="july4" aria-pressed="true">
             <span>July 4th</span>
             <small>Blue Hour</small>
           </button>
-          <button class="mode-btn" data-mode="nye">
+          <button class="mode-btn" data-mode="nye" aria-pressed="false">
             <span>New Year's Eve</span>
             <small>Midnight</small>
           </button>
@@ -624,10 +650,10 @@
       <!-- Number of Bursts -->
       <div class="control-group">
         <div class="slider-row">
-          <span>Number of Bursts</span>
+          <span id="burst-count-label">Number of Bursts</span>
           <span class="slider-value" id="burst-count-val">5 bursts</span>
         </div>
-        <input type="range" id="burst-count-slider" min="1" max="20" step="1" value="5" />
+        <input type="range" id="burst-count-slider" min="1" max="20" step="1" value="5" aria-labelledby="burst-count-label" aria-valuetext="5 bursts" />
       </div>
 
       <!-- Shell Size Range -->
@@ -641,12 +667,12 @@
         </div>
         <div class="dual-sliders">
           <div class="mini-slider">
-            <label><span>Min Size</span><span id="min-size-val">5"</span></label>
-            <input type="range" id="min-size-slider" min="3" max="16" step="1" value="5" />
+            <label for="min-size-slider"><span id="min-size-label">Min Size</span><span id="min-size-val">5"</span></label>
+            <input type="range" id="min-size-slider" min="3" max="16" step="1" value="5" aria-labelledby="min-size-label" aria-valuetext="5 inches" />
           </div>
           <div class="mini-slider">
-            <label><span>Max Size</span><span id="max-size-val">12"</span></label>
-            <input type="range" id="max-size-slider" min="3" max="16" step="1" value="12" />
+            <label for="max-size-slider"><span id="max-size-label">Max Size</span><span id="max-size-val">12"</span></label>
+            <input type="range" id="max-size-slider" min="3" max="16" step="1" value="12" aria-labelledby="max-size-label" aria-valuetext="12 inches" />
           </div>
         </div>
       </div>
@@ -658,7 +684,10 @@
         <button id="fire-volley-btn" class="action-btn primary">Launch Volley</button>
         <button id="finale-btn" class="action-btn finale">Grand Finale</button>
       </div>
-      <button id="barrage-btn" class="action-btn barrage">Rocket Barrage (20)</button>
+      <div class="btn-row barrage-row">
+        <button id="barrage-btn" class="action-btn barrage">Rocket Barrage (20)</button>
+        <button id="salute-btn" class="action-btn">Fire Salute</button>
+      </div>
       <div class="midnight-test" title="Pretend it's New Year's Eve, this long before midnight">
         <select id="midnight-test-start" aria-label="Start the midnight test this long before midnight">
           <option value="300">5:00</option>
@@ -670,33 +699,33 @@
 
       <!-- Auto Show & Audio Reports -->
       <div class="toggle-row">
-        <div class="switch-label" id="auto-show-row">
-          <div class="toggle-switch on" id="auto-show-toggle"></div>
+        <button type="button" role="switch" aria-checked="true" class="switch-label" id="auto-show-row">
+          <span class="toggle-switch on" id="auto-show-toggle"></span>
           <span>Auto Display</span>
-        </div>
-        <div class="switch-label" id="sound-row">
-          <div class="toggle-switch on" id="sound-toggle"></div>
+        </button>
+        <button type="button" role="switch" aria-checked="true" class="switch-label" id="sound-row" aria-label="Reports (firework sounds)">
+          <span class="toggle-switch on" id="sound-toggle"></span>
           <span>Reports</span>
-        </div>
+        </button>
       </div>
       <div class="toggle-row">
-        <div class="switch-label" id="reduce-flash-row" title="Soften the sky flash from salutes">
-          <div class="toggle-switch" id="reduce-flash-toggle"></div>
+        <button type="button" role="switch" aria-checked="false" class="switch-label" id="reduce-flash-row" title="Soften the sky flash from salutes">
+          <span class="toggle-switch" id="reduce-flash-toggle"></span>
           <span>Reduce Flash</span>
-        </div>
+        </button>
       </div>
 
       <div class="control-group">
         <div class="slider-row">
           <span style="display:flex;align-items:center;gap:8px;">
-            <span>Report Volume</span>
+            <span id="volume-label">Report Volume</span>
             <span class="report-bars" id="report-bars" aria-hidden="true">
               <span></span><span></span><span></span><span></span><span></span>
             </span>
           </span>
           <span class="slider-value" id="volume-val">80%</span>
         </div>
-        <input type="range" id="volume-slider" min="0" max="100" step="1" value="80" />
+        <input type="range" id="volume-slider" min="0" max="100" step="1" value="80" aria-labelledby="volume-label" aria-valuetext="80%" />
       </div>
 
       <div class="divider"></div>
@@ -992,6 +1021,27 @@
 
       isReady() {
         return this.ctx && this.ctx.state === 'running' && this.enabled && this.volume > 0.005;
+      }
+
+      // One bell-like tick of the final countdown; the last three seconds ring higher.
+      // It skips the show compressor so the shells can't pump it up and down.
+      playCountdownTick(secondsLeft) {
+        if (!this.isReady()) return;
+        const now = this.ctx.currentTime;
+        const freq = secondsLeft <= 3 ? 1175 : 784;
+        for (const [ratio, level, decay] of [[1, 0.22, 0.4], [2.76, 0.07, 0.12]]) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.frequency.value = freq * ratio;
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(level, now + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+          osc.connect(g);
+          g.connect(this.masterGain);
+          g.connect(this.reverbSend);
+          osc.start(now);
+          osc.stop(now + decay + 0.05);
+        }
       }
 
       // Subtle mortar launch thump ("thwump")
@@ -1405,8 +1455,30 @@
       if (audio.init()) {
         state.audioUnlocked = true;
         const banner = document.getElementById('audio-banner');
-        if (banner) banner.classList.add('hidden');
+        if (banner) {
+          // Hiding the focused element would drop keyboard users back to the top of the page
+          if (document.activeElement === banner) {
+            const volleyBtn = document.getElementById('fire-volley-btn');
+            (volleyBtn.offsetParent ? volleyBtn : document.getElementById('toggle-panel-btn')).focus();
+          }
+          banner.classList.add('hidden');
+        }
       }
+    }
+
+    // Speak a message through the page's screen reader live region. Messages that land
+    // together are joined, and clearing first makes a repeated message speak again.
+    const srStatus = document.getElementById('sr-status');
+    let srPending = [];
+    let srTimer = 0;
+    function announce(message) {
+      srPending.push(message);
+      srStatus.textContent = '';
+      clearTimeout(srTimer);
+      srTimer = setTimeout(() => {
+        srStatus.textContent = srPending.join(' ');
+        srPending = [];
+      }, 120);
     }
 
     // =========================================================================
@@ -4475,6 +4547,7 @@
       const wave2 = Math.max(6, Math.min(14, Math.round(state.burstCount * 1.3)));
       const wave3 = Math.max(8, Math.min(18, Math.round(state.burstCount * 1.6)));
 
+      announce('Grand finale started.');
       launchRocketBarrage(20);
       setTimeout(() => fireVolley(wave1, 1.3, FINALE_RARE_CHANCE, FINALE_SALUTE_CHANCE), 1100);
       setTimeout(() => fireVolley(wave2, 1.3, FINALE_RARE_CHANCE, FINALE_SALUTE_CHANCE), 2600);
@@ -4513,6 +4586,7 @@
       finaleYear: null,    // the year whose finale has already fired
       finaleToken: 0,      // bumped to cancel a finale's scheduled shells
       finaleUntil: 0,      // performance.now() until which the auto show stands aside
+      cueSecond: null,     // the countdown second last announced or ticked
     };
 
     // Where the show clock is relative to the nearest New Year's midnight: rel < 0 is
@@ -4849,10 +4923,44 @@
       return -c.rel <= DRONE_HUSH_SEC ? 'hush' : 'thin';
     }
 
+    // The countdown for people who can't see the drones: spoken at each minute and at
+    // thirty seconds, then a tick a second for the last ten, where speech would lag.
+    const COUNTDOWN_SPOKEN = [240, 180, 120, 60, 30];
+
+    function spokenTime(s) {
+      const m = Math.floor(s / 60);
+      const parts = [];
+      if (m) parts.push(m === 1 ? '1 minute' : `${m} minutes`);
+      if (s % 60) parts.push(s % 60 === 1 ? '1 second' : `${s % 60} seconds`);
+      return parts.join(' ');
+    }
+
+    function updateCountdownCues(c) {
+      if (!c || state.mode !== 'nye') {
+        midnight.cueSecond = null;
+        return;
+      }
+      const s = c.rel < 0 ? Math.max(1, Math.ceil(-c.rel - 1e-3)) : 0;
+      const prev = midnight.cueSecond;
+      if (s === prev) return;
+      midnight.cueSecond = s;
+      if (s === 0) {
+        if (c.rel < 5) announce(`Happy New Year ${c.year}!`);
+        return;
+      }
+      if (s <= 10) audio.playCountdownTick(s);
+      if (prev === null) {
+        announce(`Drones are spelling out the countdown: ${spokenTime(s)} to midnight.`);
+      } else if (COUNTDOWN_SPOKEN.some((mark) => prev > mark && s <= mark)) {
+        announce(`${spokenTime(s)} to midnight.`);
+      }
+    }
+
     function updateMidnight(dt) {
       if (midnight.testing && state.mode !== 'nye') stopMidnightTest();
       const c = newYearClock();
       midnight.clock = c;
+      updateCountdownCues(c);
       const nye = state.mode === 'nye';
 
       let text = null;
@@ -4932,12 +5040,28 @@
     const soundToggle = document.getElementById('sound-toggle');
     const reportBarSpans = document.querySelectorAll('#report-bars span');
 
+    const MODE_DESCRIPTIONS = {
+      july4: 'July 4th: blue hour over a small lakeside town.',
+      nye: "New Year's Eve: midnight over the city, with a moon above the skyline.",
+    };
+
+    function describeScene() {
+      container.setAttribute('aria-label',
+        `Fireworks bursting over a lake and reflected in the water. ${MODE_DESCRIPTIONS[state.mode]}`);
+    }
+    describeScene();
+
     function setMode(mode) {
       state.mode = mode;
       state.targetModeMix = mode === 'nye' ? 1.0 : 0.0;
       document.body.classList.toggle('mode-nye', mode === 'nye');
       document.body.classList.toggle('mode-july4', mode === 'july4');
-      modeButtons.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
+      modeButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+        btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+      });
+      describeScene();
+      announce(MODE_DESCRIPTIONS[mode]);
       modeCaption.textContent = mode === 'nye' ? "New Year's Eve · Midnight" : 'July 4th · Blue Hour';
     }
 
@@ -4952,6 +5076,7 @@
       midnight.testOffsetMs = nextNewYear - secondsBefore * 1000 - now;
       midnight.testing = true;
       midnight.finaleYear = null;
+      midnight.cueSecond = null;
       if (state.mode !== 'nye') setMode('nye');
       modeCaption.textContent = "New Year's Eve · Midnight test";
       midnightTestBtn.textContent = 'Stop Test';
@@ -4961,6 +5086,8 @@
     function stopMidnightTest() {
       midnight.testing = false;
       midnight.testOffsetMs = 0;
+      midnight.cueSecond = null;
+      announce('Midnight test ended.');
       midnight.finaleToken++;          // cancel any finale shells still to come
       midnight.finaleUntil = 0;
       midnight.finaleYear = null;
@@ -4980,6 +5107,8 @@
       const max = state.maxSize;
       minSizeVal.textContent = `${min}"`;
       maxSizeVal.textContent = `${max}"`;
+      minSizeSlider.setAttribute('aria-valuetext', `${min} inches`);
+      maxSizeSlider.setAttribute('aria-valuetext', `${max} inches`);
       sizeRangeVal.textContent = min === max ? `${min}"` : `${min}" – ${max}"`;
       const leftPct = ((min - 3) / 13) * 100;
       const widthPct = Math.max(4, ((max - min) / 13) * 100);
@@ -4999,6 +5128,7 @@
     burstCountSlider.addEventListener('input', () => {
       state.burstCount = parseInt(burstCountSlider.value, 10);
       burstCountVal.textContent = state.burstCount === 1 ? '1 burst' : `${state.burstCount} bursts`;
+      burstCountSlider.setAttribute('aria-valuetext', burstCountVal.textContent);
     });
 
     minSizeSlider.addEventListener('input', () => {
@@ -5026,27 +5156,34 @@
       const pct = parseInt(volumeSlider.value, 10);
       state.volume = pct / 100;
       volumeVal.textContent = `${pct}%`;
+      volumeSlider.setAttribute('aria-valuetext', `${pct}%`);
       audio.setVolume(state.volume);
     });
+
+    // Each switch is a row button (which carries the state) around a drawn toggle
+    function setSwitch(toggle, on) {
+      toggle.classList.toggle('on', on);
+      toggle.parentElement.setAttribute('aria-checked', String(on));
+    }
 
     document.getElementById('auto-show-row').addEventListener('click', () => {
       unlockAudio();
       state.autoShow = !state.autoShow;
-      autoShowToggle.classList.toggle('on', state.autoShow);
+      setSwitch(autoShowToggle, state.autoShow);
     });
 
     document.getElementById('sound-row').addEventListener('click', () => {
       unlockAudio();
       state.soundEnabled = !state.soundEnabled;
-      soundToggle.classList.toggle('on', state.soundEnabled);
+      setSwitch(soundToggle, state.soundEnabled);
       audio.setEnabled(state.soundEnabled);
     });
 
     const reduceFlashToggle = document.getElementById('reduce-flash-toggle');
-    reduceFlashToggle.classList.toggle('on', state.reduceFlash);
+    setSwitch(reduceFlashToggle, state.reduceFlash);
     document.getElementById('reduce-flash-row').addEventListener('click', () => {
       state.reduceFlash = !state.reduceFlash;
-      reduceFlashToggle.classList.toggle('on', state.reduceFlash);
+      setSwitch(reduceFlashToggle, state.reduceFlash);
     });
 
     document.getElementById('fire-volley-btn').addEventListener('click', () => {
@@ -5064,6 +5201,11 @@
       launchRocketBarrage(20);
     });
 
+    document.getElementById('salute-btn').addEventListener('click', () => {
+      unlockAudio();
+      launchFirework({ shellType: 'salute' });
+    });
+
     document.getElementById('audio-banner').addEventListener('click', () => {
       unlockAudio();
       fireVolley(Math.min(3, state.burstCount), 0.55);
@@ -5078,12 +5220,21 @@
 
     togglePanelBtn.addEventListener('click', () => {
       panelOpen = !panelOpen;
+      if (!panelOpen && controlPanel.contains(document.activeElement)) togglePanelBtn.focus();
+      togglePanelBtn.setAttribute('aria-expanded', String(panelOpen));
       controlPanel.classList.toggle('collapsed', !panelOpen);
       togglePanelIcon.textContent = panelOpen ? '✕' : '☰';
       togglePanelLabel.textContent = panelOpen ? 'Controls' : 'Show Controls';
     });
 
     window.addEventListener('keydown', (e) => {
+      // Leave browser shortcuts alone, and the keys a focused control needs for itself:
+      // Space presses a button, and Space or a letter picks from the dropdown
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const focused = document.activeElement;
+      if (focused?.closest('select')) return;
+      if (e.code === 'Space' && focused?.closest('button')) return;
+
       if (e.code === 'Space') {
         e.preventDefault();
         unlockAudio();
@@ -5097,7 +5248,10 @@
       } else if (e.key === 'h' || e.key === 'H') {
         togglePanelBtn.click();
       } else if (e.key === 'm' || e.key === 'M') {
-        document.getElementById('sound-row').click();
+        const soundRow = document.getElementById('sound-row');
+        soundRow.click();
+        // With focus on the switch itself, the screen reader already reads the change
+        if (focused !== soundRow) announce(state.soundEnabled ? 'Sound on.' : 'Sound off.');
       }
     });
 
